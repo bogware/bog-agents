@@ -191,6 +191,9 @@ RELEASE_TRAIN_JIRA = "BOG_AGENTS_RELEASE_TRAIN_JIRA"
 REMOTE_READ_TIMEOUT = "BOG_AGENTS_REMOTE_READ_TIMEOUT"
 """Read-timeout (seconds) for the remote client HTTP requests."""
 
+SESSIONS_AUTO_COMPACT = "BOG_AGENTS_SESSIONS_AUTO_COMPACT"
+"""`1` compacts idle threads in `sessions.db` when a session starts (see `/threads compact`)."""
+
 SHELL_ALLOW_LIST = "BOG_AGENTS_SHELL_ALLOW_LIST"
 """Comma-separated shell commands to allow (or `recommended`/`all`)."""
 

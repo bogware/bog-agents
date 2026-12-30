@@ -45,9 +45,36 @@ def _resolve_server_log_path(port: int) -> Path:
     ``tail -f`` it the moment a stall is suspected. One file per port
     keeps concurrent CLI invocations from clobbering each other's logs.
     """
-    log_dir = Path.home() / ".bog-agents" / "logs"
+    from bog_agents_cli._env_vars import bog_agents_home
+
+    log_dir = bog_agents_home() / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     return log_dir / f"server-{port}.log"
+
+
+def _sweep_old_server_logs(log_path: Path, host: str) -> None:
+    """Drop the logs of finished sessions before opening a new one.
+
+    Ports are picked fresh for every session, so each one leaves a
+    `server-<port>.log` that nothing reopens. Best effort: a failure here
+    must never stop the server from starting.
+    """
+    try:
+        from bog_agents_cli.log_retention import sweep_server_logs
+
+        result = sweep_server_logs(
+            log_path.parent,
+            port_in_use=lambda port: _port_in_use(host, port),
+            protect=(log_path,),
+        )
+        if result.removed:
+            logger.info(
+                "Removed %d old server log(s), freeing %.1f MB",
+                len(result.removed),
+                result.freed_bytes / (1024 * 1024),
+            )
+    except Exception:
+        logger.debug("server log retention sweep failed", exc_info=True)
 
 
 def _port_in_use(host: str, port: int) -> bool:
@@ -319,6 +346,11 @@ def _build_server_env() -> dict[str, str]:
     # run at a time in interactive CLI usage. Correctness > theoretical
     # concurrency we don't actually exploit.
     env["BG_JOB_ISOLATED_LOOPS"] = "false"
+    # `langgraph dev` asks PyPI for a newer `langgraph-api` on every start
+    # and prints an upgrade hint. The CLI pins that package, the hint is not
+    # the user's to act on, and a session start should not make a network
+    # call nobody asked for.
+    env.setdefault("LANGGRAPH_NO_VERSION_CHECK", "true")
     for key in (
         "LANGGRAPH_AUTH",
         "LANGGRAPH_CLOUD_LICENSE_KEY",
@@ -492,6 +524,7 @@ class ServerProcess:
         # 5 MB so it doesn't grow unbounded across long-running
         # sessions.
         log_path = _resolve_server_log_path(self.port)
+        _sweep_old_server_logs(log_path, self.host)
         try:
             if log_path.exists() and log_path.stat().st_size > _SERVER_LOG_MAX_BYTES:
                 log_path.unlink()

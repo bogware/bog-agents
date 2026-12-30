@@ -59,6 +59,18 @@ class TestBuildServerEnv:
         env = _build_server_env()
         assert env["PYTHONDONTWRITEBYTECODE"] == "1"
 
+    def test_turns_off_the_startup_version_check(self) -> None:
+        """`langgraph dev` otherwise asks PyPI for a newer release on every start."""
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("LANGGRAPH_NO_VERSION_CHECK", None)
+            env = _build_server_env()
+        assert env["LANGGRAPH_NO_VERSION_CHECK"] == "true"
+
+    def test_an_explicit_version_check_setting_wins(self) -> None:
+        with patch.dict(os.environ, {"LANGGRAPH_NO_VERSION_CHECK": "false"}):
+            env = _build_server_env()
+        assert env["LANGGRAPH_NO_VERSION_CHECK"] == "false"
+
 
 class TestScopedEnvOverrides:
     def test_overrides_applied_inside_context(self) -> None:

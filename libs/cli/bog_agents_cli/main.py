@@ -567,6 +567,39 @@ def parse_args() -> argparse.Namespace:
     add_json_output_arg(threads_delete)
     threads_delete.add_argument("thread_id", help="Thread ID to delete")
 
+    threads_sub.add_parser("usage", help="Show how large the sessions database is")
+    threads_compact = threads_sub.add_parser(
+        "compact",
+        help="Drop mid-turn checkpoints of idle threads (no conversation is lost)",
+    )
+    threads_compact.add_argument(
+        "--all",
+        action="store_true",
+        dest="compact_all",
+        help="Include threads used in the last hour",
+    )
+    threads_compact.add_argument(
+        "--dry-run", action="store_true", help="Report what would be removed"
+    )
+    threads_prune = threads_sub.add_parser(
+        "prune", help="Delete whole threads by age or count"
+    )
+    threads_prune.add_argument(
+        "--older-than",
+        metavar="DAYS",
+        default=None,
+        help="Delete threads last used more than DAYS days ago",
+    )
+    threads_prune.add_argument(
+        "--keep",
+        metavar="N",
+        default=None,
+        help="Keep at most the N most recently used threads",
+    )
+    threads_prune.add_argument(
+        "--dry-run", action="store_true", help="Report what would be deleted"
+    )
+
     # Default interactive mode — argument order here determines the
     # usage line printed by argparse; keep in sync with ui.show_help().
     parser.add_argument(
@@ -2459,6 +2492,21 @@ def cli_main() -> None:
                 asyncio.run(
                     delete_thread_command(args.thread_id, output_format=output_format)
                 )
+            elif args.threads_command in {"usage", "compact", "prune"}:
+                from bog_agents_cli.session_retention import run_maintenance
+
+                words: list[str] = []
+                if getattr(args, "compact_all", False):
+                    words.append("--all")
+                if getattr(args, "dry_run", False):
+                    words.append("--dry-run")
+                for flag in ("older_than", "keep"):
+                    value = getattr(args, flag, None)
+                    if value is not None:
+                        words += [f"--{flag.replace('_', '-')}", str(value)]
+                ok, text = run_maintenance(args.threads_command, words)
+                print(text)  # noqa: T201  # CLI subcommand output
+                sys.exit(0 if ok else 2)
             elif args.threads_command == "import":
                 from bog_agents_cli.cmd_plugin import handle_threads_import
 
