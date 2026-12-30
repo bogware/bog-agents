@@ -2475,6 +2475,61 @@ class ModelResult:
         settings.model_context_limit = self.context_limit
 
 
+def _is_openai_compatible(provider: str | None) -> bool:
+    """Whether `provider` is a local server reached through the OpenAI chat API."""
+    from bog_agents_cli.local_provider import is_openai_compatible
+
+    return is_openai_compatible(provider)
+
+
+def _create_openai_compatible_model(
+    model_name: str, provider: str, kwargs: dict[str, Any]
+) -> tuple[BaseChatModel, str]:
+    """Create the model for an OpenAI-compatible local server (LM Studio, llama.cpp, vLLM).
+
+    Args:
+        model_name: Model id, or `auto` for whatever the server is serving.
+        provider: Provider name (`local`, or a block marked `openai_compatible`).
+        kwargs: Provider kwargs from config.
+
+    Returns:
+        The model and the model id actually used.
+
+    Raises:
+        ModelConfigError: If no server can be found or the model cannot be created.
+    """
+    from bog_agents_cli.local_provider import LocalServerError, build_model
+
+    try:
+        return build_model(model_name, provider, kwargs)
+    except LocalServerError as e:
+        raise ModelConfigError(str(e)) from e
+    except (ValueError, TypeError) as e:
+        msg = f"Invalid model configuration for '{provider}:{model_name}': {e}"
+        raise ModelConfigError(msg) from e
+
+
+def _local_served_window(
+    model: BaseChatModel, provider: str, model_name: str
+) -> Any | None:  # noqa: ANN401 - a `ContextWindow`
+    """The window a local server reports for `model_name`, or `None` when it cannot be asked."""
+    from bog_agents_cli import local_runtime
+
+    if provider == "ollama":
+        from bog_agents_cli.provider_catalog import _normalize_ollama_host
+
+        base_url = getattr(model, "base_url", None) or _normalize_ollama_host(
+            os.environ.get("OLLAMA_HOST")
+        )
+        info = local_runtime.fetch_ollama_show(model_name, base_url)
+        return local_runtime.resolve_ollama_window(
+            info, num_ctx=getattr(model, "num_ctx", None)
+        )
+    from bog_agents_cli import local_provider
+
+    return local_provider.served_window(model, model_name)
+
+
 def _apply_served_window(
     model: BaseChatModel, provider: str | None, model_name: str
 ) -> None:
@@ -2495,23 +2550,13 @@ def _apply_served_window(
         provider: Resolved provider name.
         model_name: Model tag, as the server knows it.
     """
-    if provider != "ollama":
+    if not provider or (provider != "ollama" and not _is_openai_compatible(provider)):
         return
-    from bog_agents_cli import local_runtime
-
     try:
-        from bog_agents_cli.provider_catalog import _normalize_ollama_host
-
-        base_url = getattr(model, "base_url", None) or _normalize_ollama_host(
-            os.environ.get("OLLAMA_HOST")
-        )
-        info = local_runtime.fetch_ollama_show(model_name, base_url)
-        window = local_runtime.resolve_ollama_window(
-            info, num_ctx=getattr(model, "num_ctx", None)
-        )
+        window = _local_served_window(model, provider, model_name)
     except Exception:  # discovery is best-effort; never block model creation
         logger.debug(
-            "Ollama context discovery failed for %s", model_name, exc_info=True
+            "Context discovery failed for %s:%s", provider, model_name, exc_info=True
         )
         return
     if window is None:
@@ -2522,20 +2567,26 @@ def _apply_served_window(
     if isinstance(configured, int) and not isinstance(configured, bool):
         if configured <= window.tokens:
             return
+        hint = (
+            "Raise `num_ctx` to give the model more room."
+            if provider == "ollama"
+            else "Load the model with a larger context size to give it more room."
+        )
         logger.warning(
-            "max_input_tokens=%d for ollama:%s is larger than the %d-token window the server will serve (%s); "
-            "using %d. Raise `num_ctx` to give the model more room.",
+            "max_input_tokens=%d for %s:%s is larger than the %d-token window the server will serve (%s); using %d. %s",
             configured,
+            provider,
             model_name,
             window.tokens,
             window.source,
             window.tokens,
+            hint,
         )
     _apply_profile_overrides(
         model,
         {"max_input_tokens": window.tokens},
         model_name,
-        label=f"Ollama served window ({window.source})",
+        label=f"served window ({window.source})",
     )
 
 
@@ -2639,6 +2690,7 @@ def create_model(
         known_providers = set(PROVIDER_API_KEY_ENV) | {
             "bedrock",
             "bedrock_converse",
+            "local",
             "ollama",
         }
         known_providers.update(ModelConfig.load().providers)
@@ -2727,6 +2779,10 @@ def create_model(
     if class_path:
         logger.info("Using custom class_path for %s: %s", provider, class_path)
         model = _create_model_from_class(class_path, model_name, provider, kwargs)
+    elif _is_openai_compatible(provider):
+        model, model_name = _create_openai_compatible_model(
+            model_name, provider, kwargs
+        )
     else:
         logger.info(
             "Creating model via init_chat_model: provider=%s, model=%s",

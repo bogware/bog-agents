@@ -153,6 +153,11 @@ class ProviderConfig(TypedDict, total=False):
     base_url: str
     """Custom base URL."""
 
+    openai_compatible: bool
+    """The server at `base_url` speaks the OpenAI chat API (LM Studio,
+    llama.cpp, vLLM). Models are created through `ChatOpenAI`, listed from
+    `/v1/models`, and need no API key unless `api_key_env` names one."""
+
     # Level 2: arbitrary BaseChatModel classes
 
     class_path: str
@@ -610,6 +615,14 @@ def get_available_models() -> dict[str, list[str]]:
                 provider_models.append(model_name)
                 existing.add(model_name)
 
+    # And whatever the configured OpenAI-compatible local servers are serving.
+    from bog_agents_cli.local_provider import discover_models
+
+    for local_provider, local_models in discover_models().items():
+        provider_models = available.setdefault(local_provider, [])
+        existing = set(provider_models)
+        provider_models.extend(name for name in local_models if name not in existing)
+
     _available_models_cache = available
     # Persist a snapshot to disk so the next cold start can paint the
     # picker instantly while a background refresh runs. Best-effort —
@@ -862,6 +875,12 @@ def has_provider_credentials(provider: str) -> bool | None:
         if result is not None:
             return result
         # No api_key_env in config — fall through to hardcoded map.
+
+    # A local OpenAI-compatible server needs no key unless one was configured.
+    from bog_agents_cli.local_provider import is_openai_compatible
+
+    if is_openai_compatible(provider):
+        return True
 
     # Fall back to hardcoded well-known providers.
     env_var = PROVIDER_API_KEY_ENV.get(provider)
