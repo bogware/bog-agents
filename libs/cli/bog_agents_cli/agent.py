@@ -17,7 +17,7 @@ from bog_agents.backends.filesystem import FilesystemBackend
 from bog_agents.middleware import MemoryMiddleware, SkillsMiddleware
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from bog_agents.backends.sandbox import SandboxBackendProtocol
     from bog_agents.cost_ledger import CostLedger
@@ -886,6 +886,7 @@ def get_system_prompt(
     *,
     interactive: bool = True,
     cwd: str | Path | None = None,
+    exclude_memory_paths: Iterable[str | Path] = (),
 ) -> str:
     """Get the base system prompt for the agent.
 
@@ -902,6 +903,9 @@ def get_system_prompt(
         interactive: When `False`, the prompt is tailored for headless
             non-interactive execution (no human in the loop).
         cwd: Override the working directory shown in the prompt.
+        exclude_memory_paths: Memory files that `MemoryMiddleware` injects
+            itself; they are left out of the block appended here so no file
+            is sent twice.
 
     Returns:
         The system prompt string
@@ -1024,7 +1028,7 @@ def get_system_prompt(
     # Append project + global memory if present
     from bog_agents_cli.project_memory import load_project_memory
 
-    memory_block = load_project_memory(cwd=cwd)
+    memory_block = load_project_memory(cwd=cwd, exclude=exclude_memory_paths)
     if memory_block:
         result = result + memory_block
 
@@ -1846,6 +1850,7 @@ def create_cli_agent(
         agent_middleware.append(AskUserMiddleware())
 
     # Add memory middleware
+    memory_sources: list[str] = []
     if enable_memory:
         memory_sources = [str(settings.get_user_agent_md_path(assistant_id))]
         if project_context is not None:
@@ -2163,6 +2168,10 @@ def create_cli_agent(
             sandbox_type=sandbox_type,
             interactive=interactive,
             cwd=effective_cwd,
+            # `MemoryMiddleware` already injects these files (bounded and
+            # defanged); appending them here as well sent every AGENTS.md /
+            # CLAUDE.md twice on each request.
+            exclude_memory_paths=memory_sources,
         )
 
     # Configure interrupt_on based on auto_approve setting

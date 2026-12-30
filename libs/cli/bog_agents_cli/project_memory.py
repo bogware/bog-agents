@@ -41,7 +41,12 @@ Format injected into the prompt::
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 logger = logging.getLogger(__name__)
 
@@ -180,25 +185,47 @@ def _collect_memory_files(
 # ---------------------------------------------------------------------------
 
 
-def load_project_memory(cwd: str | Path | None = None) -> str:
+def _path_key(path: str | Path) -> str:
+    """Return a comparison key that identifies one file on disk.
+
+    Two spellings of the same file (relative vs absolute, different case on a
+    case-insensitive filesystem) must compare equal, or a file meant to be
+    skipped is injected a second time.
+    """
+    return os.path.normcase(str(Path(path).resolve()))
+
+
+def load_project_memory(
+    cwd: str | Path | None = None,
+    *,
+    exclude: Iterable[str | Path] = (),
+) -> str:
     """Load and merge global + cascaded project memory into a prompt block.
 
     Args:
         cwd: Working directory used to find the project root. Defaults
             to ``Path.cwd()``. The cascade is built from the project
             root down to this directory.
+        exclude: Files another component already injects into the prompt
+            (the `MemoryMiddleware` sources). They are skipped here so the
+            same `AGENTS.md` / `CLAUDE.md` is never sent twice per request.
 
     Returns:
         A Markdown-formatted memory block ready to append to the system
-        prompt, or an empty string when every source is absent.
+        prompt, or an empty string when every source is absent or excluded.
     """
     work_dir = Path(cwd).resolve() if cwd else Path.cwd().resolve()
     project_root = _find_project_root(work_dir)
+    excluded = {_path_key(path) for path in exclude}
 
     sections: list[str] = []
 
     global_path = _DEFAULT_CONFIG_DIR / _GLOBAL_MEMORY_FILENAME
-    global_content = _read_memory_file(global_path, label="global memory")
+    global_content = (
+        ""
+        if _path_key(global_path) in excluded
+        else _read_memory_file(global_path, label="global memory")
+    )
     if global_content:
         sections.append(
             f"### Global Memory (`~/.bog-agents/{_GLOBAL_MEMORY_FILENAME}`)\n\n"
@@ -206,6 +233,8 @@ def load_project_memory(cwd: str | Path | None = None) -> str:
         )
 
     for path, display_label in _collect_memory_files(work_dir, project_root):
+        if _path_key(path) in excluded:
+            continue
         content = _read_memory_file(path, label=display_label)
         if not content:
             continue
