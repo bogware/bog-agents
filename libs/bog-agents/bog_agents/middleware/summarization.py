@@ -138,11 +138,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# LangChain's `_create_summary` swallows a failed summary-model call into this
-# sentinel string instead of raising (its summarization.py:822/848). Committing
-# that string as the permanent conversation summary silently evicts all
-# pre-cutoff context on the exact failure the overflow-heal path claims to fix
-# (v5 CTX-1) — so every commit site checks for it first.
+# A failed summary-model call must never be committed as the permanent
+# conversation summary: that would silently evict all pre-cutoff context on the
+# exact failure the overflow-heal path claims to fix (v5 CTX-1), so every commit
+# site checks for this sentinel first. LangChain <1.7 swallowed the failure into
+# this string itself; from 1.7 its `_create_summary` retries (`with_retry`) and
+# then raises, so `_create_summary` / `_acreate_summary` below convert a raise
+# back into the sentinel. Both library generations therefore take the same path.
 _SUMMARY_ERROR_SENTINEL = "Error generating summary:"
 
 
@@ -669,12 +671,28 @@ class _BogAgentsSummarizationMiddleware(AgentMiddleware):
         return self._lc_helper._partition_messages(conversation_messages, cutoff_index)
 
     def _create_summary(self, messages_to_summarize: list[AnyMessage]) -> str:
-        """Generate summary for the given messages."""
-        return self._lc_helper._create_summary(messages_to_summarize)
+        """Generate summary for the given messages.
+
+        Returns:
+            The summary text, or a string starting with `_SUMMARY_ERROR_SENTINEL`
+                when the summary model failed (callers test it with `_summary_failed`).
+        """
+        try:
+            return self._lc_helper._create_summary(messages_to_summarize)
+        except Exception as exc:  # any summary-model failure must degrade to "no compaction", never end the turn
+            return f"{_SUMMARY_ERROR_SENTINEL} {exc!s}"
 
     async def _acreate_summary(self, messages_to_summarize: list[AnyMessage]) -> str:
-        """Generate summary for the given messages (async)."""
-        return await self._lc_helper._acreate_summary(messages_to_summarize)
+        """Generate summary for the given messages (async).
+
+        Returns:
+            The summary text, or a string starting with `_SUMMARY_ERROR_SENTINEL`
+                when the summary model failed (callers test it with `_summary_failed`).
+        """
+        try:
+            return await self._lc_helper._acreate_summary(messages_to_summarize)
+        except Exception as exc:  # any summary-model failure must degrade to "no compaction", never end the turn
+            return f"{_SUMMARY_ERROR_SENTINEL} {exc!s}"
 
     def _get_backend(
         self,

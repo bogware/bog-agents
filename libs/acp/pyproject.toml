@@ -24,7 +24,9 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
-    "agent-client-protocol>=0.8.0",
+    # 1.0 dropped the helper exports this package is written against
+    # (`text_block`, `start_edit_tool_call`, …); stay on 0.x until it is ported.
+    "agent-client-protocol>=0.8.0,<1.0.0",
     "bog-agents>=0.7.0,<1.0.0",
     "python-dotenv>=1.2.1",
 ]

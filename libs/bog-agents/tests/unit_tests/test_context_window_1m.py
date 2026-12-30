@@ -125,3 +125,36 @@ class TestEmptyModelNameGuard:
     def test_empty_model_cost_tracker_reports_default_window(self) -> None:
         tracker = CostTracker(model_name="")
         assert tracker.context_window_size == 200_000
+
+
+class TestProviderProfilePartialMatch:
+    """A short legacy id must not inherit a longer catalogued model's window."""
+
+    def _patch_profiles(self, monkeypatch, profiles: dict[str, dict[str, int]]) -> None:
+        import sys
+        import types
+
+        from bog_agents.middleware import adaptive_context
+
+        module = types.ModuleType("langchain_openai.data._profiles")
+        module._PROFILES = profiles  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "langchain_openai.data._profiles", module)
+        monkeypatch.setattr(adaptive_context, "_PROFILE_WINDOW_CACHE", {})
+
+    def test_legacy_id_does_not_match_longer_catalogued_name(self, monkeypatch) -> None:
+        """`gpt-4` (8K) resolved to `gpt-4.1` (1M) once provider data dropped the legacy id."""
+        self._patch_profiles(monkeypatch, {"gpt-4.1": {"max_input_tokens": 1_047_576}, "gpt-4o": {"max_input_tokens": 128_000}})
+
+        assert detect_context_window("openai:gpt-4") == MODEL_CONTEXT_WINDOWS["gpt-4"]
+
+    def test_versioned_id_matches_longest_catalogued_prefix(self, monkeypatch) -> None:
+        self._patch_profiles(monkeypatch, {"gpt-4o": {"max_input_tokens": 128_000}, "gpt-4o-mini": {"max_input_tokens": 64_000}})
+
+        assert detect_context_window("openai:gpt-4o-mini-2024-07-18") == 64_000
+        assert detect_context_window("openai:gpt-4o-2024-08-06") == 128_000
+
+    def test_name_sharing_a_prefix_without_a_separator_does_not_match(self, monkeypatch) -> None:
+        self._patch_profiles(monkeypatch, {"gpt-4": {"max_input_tokens": 8_192}})
+
+        # `gpt-4o` extends `gpt-4` with a letter, not a version separator.
+        assert detect_context_window("openai:gpt-4o", default=77) == MODEL_CONTEXT_WINDOWS["gpt-4o"]

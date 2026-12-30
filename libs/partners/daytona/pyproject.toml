@@ -23,7 +23,10 @@ version = "0.0.4"
 requires-python = ">=3.11,<4.0"
 dependencies = [
     "bog-agents>=0.7.0,<1.0.0",
-    "daytona>=0.1.0",
+    # 2.0 moved every operation behind version namespaces (`daytona.v0`, `.v2`)
+    # and no longer exports `FileDownloadRequest` from the package root; stay on
+    # 0.x until the backend is ported.
+    "daytona>=0.1.0,<1.0.0",
 ]
 
 [tool.hatch.build.targets.wheel]
