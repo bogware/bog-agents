@@ -129,11 +129,20 @@ def test_windows_notification_uses_env_not_command(monkeypatch: pytest.MonkeyPat
 # ---------------------------------------------------------------------------
 
 
-def test_safe_urlopen_blocks_redirect_to_metadata_ip() -> None:
+def test_safe_urlopen_blocks_redirect_to_metadata_ip(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
     import urllib.error
     import urllib.request
 
     from bog_agents.middleware import browser_agent
+
+    # The first hop's hostname is resolved before the request is sent; answer it
+    # locally so the test needs no DNS.
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_a, **_k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))],
+    )
 
     # Simulate the first hop returning a 302 to the cloud-metadata IP.
     class _FakeOpener:
@@ -146,7 +155,7 @@ def test_safe_urlopen_blocks_redirect_to_metadata_ip() -> None:
                 None,
             )
 
-    browser_agent.urllib.request.build_opener = lambda *a, **k: _FakeOpener()  # type: ignore[assignment]
+    monkeypatch.setattr(browser_agent.urllib.request, "build_opener", lambda *a, **k: _FakeOpener())
     req = urllib.request.Request("https://example.com/", method="GET")
     with pytest.raises(PermissionError) as exc:
         browser_agent.safe_urlopen(req, allow_private_ips=False)

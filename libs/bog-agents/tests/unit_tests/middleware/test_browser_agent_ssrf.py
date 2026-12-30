@@ -26,6 +26,34 @@ from bog_agents.middleware.browser_agent import (
 # ---------------------------------------------------------------------------
 
 
+_FAKE_DNS: dict[str, str] = {
+    "example.com": "93.184.216.34",
+    "api.openai.com": "104.18.7.192",
+    "localhost": "127.0.0.1",
+}
+
+
+@pytest.fixture(autouse=True)
+def _fake_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer hostname lookups from a fixed table instead of real DNS.
+
+    The gate under test resolves hostnames with `socket.getaddrinfo`. Unit tests
+    must not depend on a resolver being reachable (and newer `pytest-socket`
+    blocks the call outright), so known names map to fixed addresses and every
+    other name fails the way an unresolvable host does.
+    """
+    import socket
+
+    def fake_getaddrinfo(host: str, *_args: object, **_kwargs: object) -> list[tuple[object, ...]]:
+        try:
+            address = _FAKE_DNS[host]
+        except KeyError:
+            raise socket.gaierror(socket.EAI_NONAME, "Name or service not known") from None
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+
+
 class TestUrlSafeGate:
     """Unit tests for the ``_is_url_safe`` predicate."""
 
