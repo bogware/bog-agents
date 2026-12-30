@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import shutil
 import subprocess
 import tempfile
 from collections.abc import Awaitable, Callable
@@ -160,6 +161,28 @@ class CheckpointingMiddleware(AgentMiddleware[CheckpointState, ContextT, Respons
                 )
             return subprocess.CompletedProcess(args=["git", *args], returncode=1, stdout="", stderr=str(exc))
 
+    def _seed_index(self) -> None:
+        """Start the private index as a copy of the repository's own.
+
+        An empty index makes the first `git add -A` read and hash every file
+        in the work tree, which on a large repository runs into the command
+        timeout and switches checkpointing off for the session. The
+        repository's index already holds each file's hash and stat data, so
+        starting from a copy leaves that first `add` with only the changed
+        files to read. The copy is private: the repository's index is read,
+        never written.
+
+        Best effort. Without a readable index (a repository with nothing
+        staged yet) the first `add` builds one from scratch as before.
+        """
+        git_dir = self._run_git("rev-parse", "--absolute-git-dir")
+        if git_dir.returncode != 0 or not git_dir.stdout.strip():
+            return
+        try:
+            shutil.copyfile(Path(git_dir.stdout.strip()) / "index", self._index_file)
+        except OSError:
+            logger.debug("Checkpoint index not seeded from %s", git_dir.stdout.strip(), exc_info=True)
+
     def _ensure_initialized(self) -> None:
         """Initialize the shadow git tracking if not already done.
 
@@ -187,6 +210,8 @@ class CheckpointingMiddleware(AgentMiddleware[CheckpointState, ContextT, Respons
                 self._enabled = False
                 self._initialized = True
                 return
+        else:
+            self._seed_index()
 
         # `git stash create` (used to record checkpoints) requires an existing
         # HEAD. On a repo with an UNBORN head (freshly `git init`ed, no commits)

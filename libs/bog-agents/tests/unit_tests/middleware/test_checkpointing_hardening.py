@@ -189,3 +189,110 @@ def test_wrap_tool_call_survives_missing_git(tmp_path, monkeypatch):
     assert isinstance(result, ToolMessage)
     assert handled  # downstream handler was invoked despite git being absent
     assert middleware._enabled is False
+
+
+# ---------------------------------------------------------------------------
+# The private index starts from the repository's own
+# ---------------------------------------------------------------------------
+
+
+def _git(repo, *args: str) -> str:
+    """Run git in `repo` with a throwaway identity and return stdout."""
+    identity = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+    completed = subprocess.run(["git", *identity, *args], cwd=repo, capture_output=True, text=True, check=True)
+    return completed.stdout.strip()
+
+
+def _committed_repo(tmp_path):
+    """A repository with two committed files."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    (repo / "b.txt").write_text("b\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "initial")
+    return repo
+
+
+@requires_git
+def test_private_index_starts_from_the_repository_index(tmp_path):
+    """Before anything is staged, the private index already knows the tracked files."""
+    repo = _committed_repo(tmp_path)
+    middleware = CheckpointingMiddleware(working_dir=repo)
+
+    middleware._ensure_initialized()
+
+    assert sorted(middleware._run_git("ls-files").stdout.split()) == ["a.txt", "b.txt"]
+
+
+@requires_git
+def test_checkpointing_leaves_the_repository_index_alone(tmp_path):
+    """What the user has staged, and the index file itself, are exactly as they were."""
+    repo = _committed_repo(tmp_path)
+    (repo / "a.txt").write_text("staged change\n", encoding="utf-8")
+    _git(repo, "add", "a.txt")
+    (repo / "b.txt").write_text("unstaged change\n", encoding="utf-8")
+    (repo / "new.txt").write_text("untracked\n", encoding="utf-8")
+    index_before = (repo / ".git" / "index").read_bytes()
+    middleware = CheckpointingMiddleware(working_dir=repo)
+
+    assert middleware._create_checkpoint("edit_file", "call_1")
+
+    assert (repo / ".git" / "index").read_bytes() == index_before
+    assert _git(repo, "diff", "--cached", "--name-only") == "a.txt"
+    assert _git(repo, "status", "--porcelain").splitlines() == ["M  a.txt", " M b.txt", "?? new.txt"]
+
+
+@requires_git
+def test_seeded_and_unseeded_checkpoints_record_the_same_tree(tmp_path):
+    """Seeding is a speed-up only: the snapshot is the one an empty index would produce."""
+    repo = _committed_repo(tmp_path)
+    (repo / "a.txt").write_text("modified\n", encoding="utf-8")
+    (repo / "b.txt").unlink()
+    (repo / "sub").mkdir()
+    (repo / "sub" / "new.txt").write_text("untracked\n", encoding="utf-8")
+
+    seeded = CheckpointingMiddleware(working_dir=repo)
+    unseeded = CheckpointingMiddleware(working_dir=repo)
+    unseeded._seed_index = lambda: None  # type: ignore[method-assign]
+    seeded_hash = seeded._create_checkpoint("edit_file", "call_1")
+    unseeded_hash = unseeded._create_checkpoint("edit_file", "call_2")
+
+    assert seeded_hash
+    assert unseeded_hash
+    assert seeded_hash != _git(repo, "rev-parse", "HEAD")
+    assert _git(repo, "rev-parse", f"{seeded_hash}^{{tree}}") == _git(repo, "rev-parse", f"{unseeded_hash}^{{tree}}")
+    assert sorted(_git(repo, "ls-tree", "-r", "--name-only", seeded_hash).splitlines()) == ["a.txt", "sub/new.txt"]
+
+
+@requires_git
+def test_an_unreadable_repository_index_is_not_fatal(tmp_path, monkeypatch):
+    """A failed copy leaves the first `add` to build the index from scratch."""
+    repo = _committed_repo(tmp_path)
+    (repo / "a.txt").write_text("modified\n", encoding="utf-8")
+
+    def _denied(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError("locked")
+
+    monkeypatch.setattr("bog_agents.middleware.checkpointing.shutil.copyfile", _denied)
+    middleware = CheckpointingMiddleware(working_dir=repo)
+
+    checkpoint = middleware._create_checkpoint("edit_file", "call_1")
+
+    assert checkpoint
+    assert middleware._enabled is True
+    assert _git(repo, "ls-tree", "-r", "--name-only", checkpoint).splitlines() == ["a.txt", "b.txt"]
+
+
+@requires_git
+def test_a_repository_with_nothing_staged_yet_still_checkpoints(tmp_path):
+    """A fresh `git init` has no index file to copy."""
+    repo = tmp_path / "fresh"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    assert not (repo / ".git" / "index").exists()
+    middleware = CheckpointingMiddleware(working_dir=repo)
+
+    assert middleware._create_checkpoint("edit_file", "call_1")
