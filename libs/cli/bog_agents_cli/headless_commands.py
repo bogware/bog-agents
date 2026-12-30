@@ -354,6 +354,32 @@ def _cmd_findings(args: str) -> HeadlessResult:
     return HeadlessResult(ok=ok, text=text, data=data)
 
 
+def _cmd_threads(args: str) -> HeadlessResult:
+    """Sessions database maintenance (headless twin of `/threads usage|compact|prune`)."""
+    from bog_agents_cli.session_retention import (
+        MAINTENANCE_VERBS,
+        USAGE_TEXT,
+        database_usage,
+        default_db_path,
+        run_maintenance,
+    )
+
+    words = args.split()
+    if not words or words[0].lower() not in MAINTENANCE_VERBS:
+        return HeadlessResult(ok=False, text=USAGE_TEXT)
+    ok, text = run_maintenance(words[0].lower(), words[1:])
+    usage = database_usage(default_db_path())
+    return HeadlessResult(
+        ok=ok,
+        text=text,
+        data={
+            "threads": usage.threads,
+            "checkpoints": usage.checkpoints,
+            "file_bytes": usage.file_bytes,
+        },
+    )
+
+
 def _cmd_tools(args: str) -> HeadlessResult:
     """Show or change the opt-in tool groups (headless twin of `/tools`)."""
     from bog_agents_cli.tool_groups import (
@@ -419,6 +445,10 @@ HEADLESS_COMMANDS: dict[str, tuple[str, Callable[[str], HeadlessResult]]] = {
     "tokens": (
         "Harness overhead per turn, attributed per middleware and tool (tokens middleware [--mini])",
         _cmd_tokens,
+    ),
+    "threads": (
+        "Sessions database maintenance: threads usage | threads compact [--all] [--dry-run] | threads prune --older-than <days> [--keep <n>] [--dry-run]",
+        _cmd_threads,
     ),
     "tools": (
         "Show or change the opt-in tool groups (tools | tools enable <group>... | tools disable <group>... | tools all | tools none)",

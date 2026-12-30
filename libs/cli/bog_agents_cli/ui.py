@@ -496,6 +496,11 @@ def show_threads_help() -> None:
     console.print("[bold]Commands:[/bold]", style=COLORS["primary"])
     console.print("  list|ls           List all threads")
     console.print("  delete <ID>       Delete a thread")
+    console.print("  usage             Show how large the sessions database is")
+    console.print("  compact           Drop mid-turn checkpoints of idle threads")
+    console.print("                    (no conversation is lost; --all, --dry-run)")
+    console.print("  prune             Delete whole threads by age or count")
+    console.print("                    (--older-than DAYS, --keep N, --dry-run)")
     console.print()
     _print_option_section()
     console.print()
@@ -504,6 +509,8 @@ def show_threads_help() -> None:
     console.print("  bog-agents threads list -n 10")
     console.print("  bog-agents threads list --agent mybot")
     console.print("  bog-agents threads delete abc123")
+    console.print("  bog-agents threads compact --dry-run")
+    console.print("  bog-agents threads prune --older-than 90")
     console.print()
 
 

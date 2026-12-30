@@ -122,7 +122,7 @@ def render_grouped(groups: dict[str, list[Any]], *, archived_hidden: int = 0) ->
 
 
 async def maybe_run_threads_verb(app: Any, command: str, rest: str) -> bool:  # noqa: ANN401 - the App
-    """Handle `/threads search|delete|resume|group|archive|unarchive|unread|read …`; `False` when the verb is not ours."""
+    """Handle `/threads search|delete|resume|group|archive|unarchive|unread|read|compact|prune|usage …`; `False` when the verb is not ours."""
     from bog_agents_cli.widgets.messages import AppMessage, UserMessage
 
     words = rest.split()
@@ -143,6 +143,16 @@ async def maybe_run_threads_verb(app: Any, command: str, rest: str) -> bool:  # 
             return True
         hits = await search_sessions(query, limit=20)
         await app._mount_message(AppMessage(format_search_results(query, hits)))
+        return True
+    if verb in ("compact", "prune", "usage"):
+        import asyncio
+
+        from bog_agents_cli.session_retention import run_maintenance_command
+
+        await app._mount_message(UserMessage(command))
+        await app._mount_message(
+            AppMessage(await asyncio.to_thread(run_maintenance_command, command))
+        )
         return True
     if verb in ("delete", "resume"):
         # ROADMAP #71: the typed forms of what the selector screen offers.

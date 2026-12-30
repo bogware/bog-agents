@@ -560,6 +560,15 @@ _STATIC_OPTIONS: tuple[ConfigOption, ...] = (
         toml_keys=("headless", "in_process"),
     ),
     ConfigOption(
+        key="sessions.auto_compact",
+        group="Tools",
+        summary="Compact idle threads in `sessions.db` when a session starts: the mid-turn checkpoints of threads untouched for an hour are dropped, which keeps every conversation and each turn's rewind point but not the steps inside a turn. Off by default; `/threads compact` does the same on demand.",
+        kind=OptionKind.BOOL,
+        default=False,
+        env_var=_env_vars.SESSIONS_AUTO_COMPACT,
+        toml_keys=("sessions", "auto_compact"),
+    ),
+    ConfigOption(
         key="tools.groups",
         group="Tools",
         summary="Comma-separated opt-in tool groups to attach beyond the core coding tools (worktree, context, branches, images, browser, pr, testing, enterprise, models, codeintel, plugins, notifications; `all` for every group). Each group's schemas are sent on every request; see `/tools`.",

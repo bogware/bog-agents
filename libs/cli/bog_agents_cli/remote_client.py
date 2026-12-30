@@ -311,7 +311,11 @@ class RemoteAgent:
             config: LangGraph config with `configurable.thread_id`, etc.
             context: Runtime context (e.g. `CLIContext`) forwarded to the
                 server via the SDK's `context=` parameter.
-            durability: Ignored (server manages durability).
+            durability: Accepted for signature parity with a local graph and
+                not forwarded. The server checkpoints every step, which is
+                what lets `/resume` pick up a turn that was cut off by a
+                crash; the cost is disk, which `/threads compact` reclaims
+                (a turn with six tool calls writes about forty checkpoints).
 
         Yields:
             3-tuples of `(namespace, stream_mode, data)`.

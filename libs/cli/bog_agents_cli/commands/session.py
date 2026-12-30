@@ -41,6 +41,15 @@ COMMANDS: tuple[SlashCommand, ...] = (
                 ("list", "List recent threads"),
                 ("delete", "Delete a thread (usage: /threads delete <id>)"),
                 ("resume", "Resume a specific thread (usage: /threads resume <id>)"),
+                ("usage", "Show how large the sessions database is"),
+                (
+                    "compact",
+                    "Drop mid-turn checkpoints of idle threads; no conversation is lost (usage: /threads compact [--all] [--dry-run])",
+                ),
+                (
+                    "prune",
+                    "Delete whole threads by age or count (usage: /threads prune --older-than <days> [--keep <n>] [--dry-run])",
+                ),
                 ("search", "Search thread history (usage: /threads search <query>)"),
                 (
                     "group",
