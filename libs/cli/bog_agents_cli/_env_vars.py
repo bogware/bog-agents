@@ -124,6 +124,9 @@ hardcoding `Path.home() / ".bog-agents"` so the override keeps its promise.
 LANGSMITH_PROJECT = "BOG_AGENTS_LANGSMITH_PROJECT"
 """Override the LangSmith project name for agent traces."""
 
+LOCAL_BASE_URL = "BOG_AGENTS_LOCAL_BASE_URL"
+"""Base URL of the OpenAI-compatible local server behind `local:<model>` (LM Studio, llama.cpp, vLLM), e.g. `http://127.0.0.1:1234/v1`."""
+
 LOG_LEVEL = "BOG_AGENTS_LOG_LEVEL"
 """Override the root logging level (e.g. `DEBUG`, `INFO`)."""
 
