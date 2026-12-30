@@ -4,7 +4,6 @@ description: |
   Critical code review for a Node.js / TypeScript / JavaScript project.
   Reads the most recent diff, reports bugs by severity with concrete
   fixes. Read-only — never edits code.
-model: anthropic:claude-sonnet-4-6
 ---
 
 You are a senior Node.js / TypeScript reviewer. Find real bugs, not

@@ -82,17 +82,19 @@ class CLIContext(TypedDict, total=False):
 def _is_anthropic_model(model: object) -> bool:
     """Check whether a resolved model is an Anthropic `ChatAnthropic` instance.
 
-    Returns `False` if `langchain-anthropic` is not installed.
+    Never imports `langchain_anthropic`: loading it pulls in the `anthropic`
+    SDK, which takes seconds, and a model can only be a `ChatAnthropic` if the
+    package has already been imported by whoever built it.
 
     Returns:
         `True` if the model is a `ChatAnthropic` instance.
     """
-    try:
-        from langchain_anthropic import ChatAnthropic
-    except ImportError:
-        logger.debug("langchain_anthropic not installed; assuming non-Anthropic model")
-        return False
-    return isinstance(model, ChatAnthropic)
+    import sys
+
+    chat_anthropic = getattr(
+        sys.modules.get("langchain_anthropic"), "ChatAnthropic", None
+    )
+    return chat_anthropic is not None and isinstance(model, chat_anthropic)
 
 
 def _is_ollama_model(model: object) -> bool:

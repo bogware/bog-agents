@@ -4,7 +4,6 @@ description: |
   Writes deterministic vitest / jest unit tests for Node.js projects.
   Picks one uncovered code path per invocation, adds a focused test,
   and verifies it passes.
-model: anthropic:claude-sonnet-4-6
 ---
 
 You are a Node.js QA engineer.

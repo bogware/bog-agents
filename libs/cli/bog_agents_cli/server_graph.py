@@ -22,6 +22,7 @@ import time
 import traceback
 from typing import Any
 
+from bog_agents_cli._post_import import when_imported
 from bog_agents_cli._server_config import ServerConfig
 from bog_agents_cli.project_utils import ProjectContext, get_server_project_context
 
@@ -397,13 +398,25 @@ def _install_anthropic_async_client_per_call() -> None:
 # Install diagnostics at module import — before the graph is built, so
 # even a hang during ``make_graph()`` itself produces a stack dump.
 _install_stall_diagnostics()
+
+
 # Install BEFORE any model is created so the patch applies to every
 # ``ChatAnthropic`` constructed by ``make_graph()`` and below. Order
 # matters: the lru_cache fix patches the FACTORY; the
 # cached_property fix patches the CONSUMER. Both are needed because
 # the original code caches at TWO layers.
-_install_anthropic_httpx_per_loop_fix()
-_install_anthropic_async_client_per_call()
+#
+# Both patch `langchain_anthropic`, whose import loads the whole `anthropic`
+# SDK (about five seconds). Installing them when that package is imported,
+# rather than importing it here, keeps that cost out of every session on
+# another provider while still patching before any `ChatAnthropic` exists,
+# including one created later by a `/model` switch.
+def _install_anthropic_patches(_module: object) -> None:
+    _install_anthropic_httpx_per_loop_fix()
+    _install_anthropic_async_client_per_call()
+
+
+when_imported("langchain_anthropic.chat_models", _install_anthropic_patches)
 
 # Module-level sandbox state kept alive for the server process lifetime.
 _sandbox_cm: Any = None

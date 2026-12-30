@@ -3,7 +3,6 @@ name: test-author
 description: |
   Writes deterministic Rust unit / integration tests. Picks one
   uncovered code path, adds a focused `#[test]`, runs `cargo test`.
-model: anthropic:claude-sonnet-4-6
 ---
 
 You are a Rust QA engineer.

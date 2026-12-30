@@ -3,7 +3,6 @@ name: code-reviewer
 description: |
   Critical Rust code review. Reads the most recent diff, reports
   bugs by severity with concrete fixes. Read-only.
-model: anthropic:claude-sonnet-4-6
 ---
 
 You are a senior Rust reviewer.
