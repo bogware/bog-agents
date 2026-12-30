@@ -41,6 +41,33 @@ def test_a_real_path_writes_where_it_says(project: Path) -> None:
     assert sorted(path.name for path in project.iterdir()) == ["docs", "src"]
 
 
+def test_a_real_path_overwrites_the_file_it_names(project: Path) -> None:
+    backend = FilesystemBackend(root_dir=project, virtual_mode=True)
+
+    result = backend.write(str(project / "src" / "app.py"), "answer = 7\n")
+
+    assert result.error is None
+    assert (project / "src" / "app.py").read_text(encoding="utf-8") == "answer = 7\n"
+    assert sorted(path.name for path in project.iterdir()) == ["src"]
+
+
+def test_a_real_path_deletes_the_file_it_names(project: Path) -> None:
+    backend = FilesystemBackend(root_dir=project, virtual_mode=True)
+
+    result = backend.delete(str(project / "src" / "app.py"))
+
+    assert result.error is None
+    assert not (project / "src" / "app.py").exists()
+
+
+def test_validation_and_action_agree_on_the_path(project: Path) -> None:
+    """`write` and `delete` validate with one function and act on another."""
+    backend = FilesystemBackend(root_dir=project, virtual_mode=True)
+
+    for path in (str(project / "docs" / "notes.md"), "/docs/notes.md", "docs/notes.md", str(project)):
+        assert backend._physical_base(path).resolve() == backend._resolve_path(path)
+
+
 def test_a_real_path_edits_the_file_it_names(project: Path) -> None:
     backend = FilesystemBackend(root_dir=project, virtual_mode=True)
 

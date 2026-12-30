@@ -380,6 +380,9 @@ class FilesystemBackend(BackendProtocol):
                 in-sandbox) but whose final component is not symlink-resolved.
         """
         if self.virtual_mode:
+            # Same mapping as `_resolve_path`, or `write` and `delete` would
+            # validate one path and then act on another.
+            key = self._virtual_path_for_real(key)
             vpath = key if key.startswith("/") else "/" + key
             return self.cwd / vpath.lstrip("/")
         if sys.platform == "win32" and key.startswith(("/", "\\")) and not re.match(r"^[\\/][a-zA-Z]:", key):
