@@ -145,3 +145,139 @@ class TestConfigureDebugLogging:
         _reset_shared_handler()
         for h in rotating:
             logger.removeHandler(h)
+
+
+class TestRolloverOfASharedFile:
+    """Another process holding the log must not turn rotation into an error."""
+
+    @staticmethod
+    def _handler(
+        path: Path, max_bytes: int = 200
+    ) -> _debug_mod._SharedRotatingFileHandler:
+        handler = _debug_mod._SharedRotatingFileHandler(
+            str(path), maxBytes=max_bytes, backupCount=2, encoding="utf-8"
+        )
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        return handler
+
+    @staticmethod
+    def _record(text: str) -> logging.LogRecord:
+        return logging.LogRecord("t", logging.WARNING, __file__, 1, text, None, None)
+
+    def test_a_refused_rename_keeps_logging_and_prints_nothing(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        log = tmp_path / "bog_agents.log"
+        log.write_text("x" * 400 + "\n", encoding="utf-8")
+        handler = self._handler(log)
+
+        def _refuse(source: str, dest: str) -> None:
+            raise PermissionError(
+                32,
+                "The process cannot access the file because it is being used by another process",
+                source,
+                None,
+                dest,
+            )
+
+        monkeypatch.setattr(handler, "rotate", _refuse)
+        try:
+            handler.handle(self._record("first after the limit"))
+            handler.handle(self._record("second after the limit"))
+        finally:
+            handler.close()
+
+        assert capsys.readouterr().err == ""
+        text = log.read_text(encoding="utf-8")
+        assert "first after the limit" in text
+        assert "second after the limit" in text
+        assert not (tmp_path / "bog_agents.log.1").exists()
+
+    def test_rotation_is_not_retried_on_every_record(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        log = tmp_path / "bog_agents.log"
+        log.write_text("x" * 400 + "\n", encoding="utf-8")
+        handler = self._handler(log)
+        attempts: list[str] = []
+
+        def _refuse(source: str, dest: str) -> None:
+            attempts.append(source)
+            raise PermissionError
+
+        monkeypatch.setattr(handler, "rotate", _refuse)
+        try:
+            for index in range(5):
+                handler.handle(self._record(f"record {index}"))
+        finally:
+            handler.close()
+
+        assert len(attempts) == 1
+
+    def test_rotation_resumes_once_the_file_is_free(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        log = tmp_path / "bog_agents.log"
+        log.write_text("x" * 400 + "\n", encoding="utf-8")
+        handler = self._handler(log)
+        original = handler.rotate
+        monkeypatch.setattr(
+            handler, "rotate", lambda *_: (_ for _ in ()).throw(PermissionError())
+        )
+        try:
+            handler.handle(self._record("while held"))
+            monkeypatch.setattr(handler, "rotate", original)
+            handler._retry_rollover_at = 0.0  # the cooling-off period has passed
+            handler.handle(self._record("after release"))
+        finally:
+            handler.close()
+
+        assert "while held" in (tmp_path / "bog_agents.log.1").read_text(
+            encoding="utf-8"
+        )
+        assert log.read_text(encoding="utf-8") == "after release\n"
+
+    def test_a_file_under_the_limit_is_untouched(self, tmp_path: Path) -> None:
+        log = tmp_path / "bog_agents.log"
+        handler = self._handler(log, max_bytes=10_000)
+        try:
+            handler.handle(self._record("small"))
+        finally:
+            handler.close()
+
+        assert log.read_text(encoding="utf-8") == "small\n"
+        assert list(tmp_path.iterdir()) == [log]
+
+    @pytest.mark.skipif(
+        sys.platform != "win32", reason="only Windows refuses to rename an open file"
+    )
+    def test_a_second_open_handle_on_windows_is_survived(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        log = tmp_path / "bog_agents.log"
+        log.write_text("x" * 400 + "\n", encoding="utf-8")
+        handler = self._handler(log)
+        with log.open("a", encoding="utf-8"):  # stands in for the other process
+            try:
+                handler.handle(self._record("written anyway"))
+            finally:
+                handler.close()
+
+        assert capsys.readouterr().err == ""
+        assert "written anyway" in log.read_text(encoding="utf-8")
+
+    def test_the_shared_handler_is_the_tolerant_one(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _reset_shared_handler()
+        monkeypatch.setenv("BOG_AGENTS_DEBUG_FILE", str(tmp_path / "bog_agents.log"))
+        try:
+            assert isinstance(
+                _debug_mod._ensure_shared_handler(),
+                _debug_mod._SharedRotatingFileHandler,
+            )
+        finally:
+            _reset_shared_handler()

@@ -19,6 +19,7 @@ import logging
 import os
 import sys
 import tempfile
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -27,6 +28,41 @@ _DEFAULT_LOG_FILE = _LOG_DIR / "bog_agents.log"
 _MAX_LOG_BYTES = 5 * 1024 * 1024  # 5 MB per file
 _BACKUP_COUNT = 3  # keep up to 3 rotated files
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
+
+_ROLLOVER_RETRY_SECONDS = 60.0
+"""How long to keep appending after a refused rotation before trying again."""
+
+
+class _SharedRotatingFileHandler(RotatingFileHandler):
+    """A rotating handler for a log file several processes write to.
+
+    Windows refuses to rename a file another process has open, and every
+    bog-agents process (a TUI, its server, a headless command) holds this one.
+    Once the file passed its size limit, the stock handler failed the rename on
+    every record and `logging` printed a traceback into the command's output.
+
+    A refused rotation is not an error here: the record is appended to the file
+    as it is, and rotation is tried again later, by this process or by whichever
+    one finds the file free.
+    """
+
+    _retry_rollover_at = 0.0
+
+    def shouldRollover(self, record: logging.LogRecord) -> bool:  # noqa: N802 - logging's own name
+        """Skip the size check while a refused rotation is still cooling off."""
+        if time.monotonic() < self._retry_rollover_at:
+            return False
+        return bool(super().shouldRollover(record))
+
+    def doRollover(self) -> None:  # noqa: N802 - logging's own name
+        """Rotate, or keep appending when another process holds the file."""
+        try:
+            super().doRollover()
+        except OSError:
+            self._retry_rollover_at = time.monotonic() + _ROLLOVER_RETRY_SECONDS
+            if self.stream is None:
+                self.stream = self._open()
+
 
 # Module-level flag to avoid re-creating the shared handler for every caller.
 _shared_handler: RotatingFileHandler | None = None
@@ -70,7 +106,7 @@ def _ensure_shared_handler() -> RotatingFileHandler | None:
     for log_path in log_paths:
         try:
             log_path.parent.mkdir(parents=True, exist_ok=True)
-            handler = RotatingFileHandler(
+            handler = _SharedRotatingFileHandler(
                 str(log_path),
                 maxBytes=_MAX_LOG_BYTES,
                 backupCount=_BACKUP_COUNT,
