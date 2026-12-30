@@ -76,6 +76,7 @@ class MediaBackend(BackendProtocol):
 def make_mock_model() -> MagicMock:
     """Create a mock chat model whose `invoke`/`ainvoke` return a summary."""
     model = MagicMock()
+    model.with_retry.return_value = model  # LangChain >=1.7 summarizes through `with_retry()`
     model.invoke.return_value = MagicMock(text="A summary.")
     # AsyncMock so `await ainvoke(...)` resolves — a plain MagicMock return is
     # not awaitable, which would make `_acreate_summary` fall back to the

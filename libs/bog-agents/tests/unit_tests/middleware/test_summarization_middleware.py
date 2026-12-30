@@ -226,6 +226,9 @@ def make_mock_model(summary_response: str = "This is a test summary.") -> MagicM
         summary_response: The text to return as the summary for testing purposes.
     """
     model = MagicMock()
+    # LangChain >=1.7 summarizes through `model.with_retry()`; hand back the same
+    # mock so the `invoke` / `ainvoke` stubs set here and by callers still apply.
+    model.with_retry.return_value = model
     model.invoke.return_value = MagicMock(text=summary_response)
     model._llm_type = "test-model"
     model.profile = {"max_input_tokens": 100000}
@@ -2374,6 +2377,80 @@ def test_failed_summary_without_overflow_passes_history_through() -> None:
     if isinstance(result, ExtendedModelResponse) and result.command is not None:
         assert "_summarization_event" not in (result.command.update or {})
     assert "Error generating summary" not in _messages_text(seen["messages"])
+
+
+def test_raising_summary_model_passes_history_through() -> None:
+    """A summary model that raises must degrade to "no compaction", not end the turn.
+
+    LangChain >=1.7 no longer swallows a failed summary call into the sentinel
+    string: it retries and then raises. This drives the real `_create_summary`
+    (no stub) so the guarantee is checked against whichever LangChain is installed.
+    """
+    backend = MockBackend()
+    mock_model = make_mock_model(summary_response="unused")
+    mock_model.invoke.side_effect = RuntimeError("summary provider is down")
+
+    middleware = SummarizationMiddleware(
+        model=mock_model,
+        backend=backend,
+        trigger=("messages", 4),
+        keep=("messages", 2),
+    )
+
+    messages = make_conversation_messages(num_old=6, num_recent=2)
+    state = cast("AgentState[Any]", {"messages": messages})
+    runtime = make_mock_runtime()
+
+    seen: dict[str, Any] = {}
+
+    def handler(req: ModelRequest) -> "ModelResponse":
+        seen["messages"] = req.messages
+        return AIMessage(content="ok")
+
+    request = make_model_request(state, runtime)
+    with mock_get_config():
+        result = middleware.wrap_model_call(request, handler)
+
+    assert mock_model.invoke.called
+    assert len(seen["messages"]) == len(messages)
+    if isinstance(result, ExtendedModelResponse) and result.command is not None:
+        assert "_summarization_event" not in (result.command.update or {})
+    assert "Error generating summary" not in _messages_text(seen["messages"])
+    assert "summary provider is down" not in _messages_text(seen["messages"])
+
+
+async def test_raising_summary_model_passes_history_through_async() -> None:
+    """Async twin of `test_raising_summary_model_passes_history_through`."""
+    backend = MockBackend()
+    mock_model = make_mock_model(summary_response="unused")
+    mock_model.ainvoke = AsyncMock(side_effect=RuntimeError("summary provider is down"))
+
+    middleware = SummarizationMiddleware(
+        model=mock_model,
+        backend=backend,
+        trigger=("messages", 4),
+        keep=("messages", 2),
+    )
+
+    messages = make_conversation_messages(num_old=6, num_recent=2)
+    state = cast("AgentState[Any]", {"messages": messages})
+    runtime = make_mock_runtime()
+
+    seen: dict[str, Any] = {}
+
+    async def handler(req: ModelRequest) -> "ModelResponse":
+        seen["messages"] = req.messages
+        return AIMessage(content="ok")
+
+    request = make_model_request(state, runtime)
+    with mock_get_config():
+        result = await middleware.awrap_model_call(request, handler)
+
+    assert mock_model.ainvoke.called
+    assert len(seen["messages"]) == len(messages)
+    if isinstance(result, ExtendedModelResponse) and result.command is not None:
+        assert "_summarization_event" not in (result.command.update or {})
+    assert "summary provider is down" not in _messages_text(seen["messages"])
 
 
 @pytest.mark.anyio

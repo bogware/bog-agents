@@ -95,6 +95,7 @@ class RecordingBackend(BackendProtocol):
 def make_mock_model() -> MagicMock:
     """Create a mock chat model whose `invoke` returns a summary."""
     model = MagicMock()
+    model.with_retry.return_value = model  # LangChain >=1.7 summarizes through `with_retry()`
     model.invoke.return_value = MagicMock(text="A summary.")
     model.ainvoke = MagicMock()
     model._llm_type = "test-model"
