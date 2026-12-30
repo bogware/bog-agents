@@ -2,7 +2,6 @@
 
 import asyncio
 import re
-import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
@@ -2801,8 +2800,13 @@ def test_usage_metadata_trigger() -> None:
 
 
 async def test_async_offload_and_summary_run_concurrently() -> None:
-    """Verify that _aoffload_to_backend and _acreate_summary run in parallel."""
-    delay = 0.1
+    """Verify that _aoffload_to_backend and _acreate_summary run in parallel.
+
+    Each of the two waits for the other to have started before it finishes. Run
+    one after the other, the first would wait for a start that cannot happen
+    until it returns, and time out. Nothing here depends on how fast the
+    machine is: the earlier version timed the call and failed on a busy runner.
+    """
     backend = MockBackend()
     mock_model = make_mock_model()
     mock_model.ainvoke = AsyncMock(return_value=MagicMock(text="Async summary"))
@@ -2816,35 +2820,38 @@ async def test_async_offload_and_summary_run_concurrently() -> None:
 
     original_offload = middleware._aoffload_to_backend
     original_summary = middleware._acreate_summary
+    started = {"offload": asyncio.Event(), "summary": asyncio.Event()}
+    saw_the_other_running: list[str] = []
 
-    async def slow_offload(
+    async def offload_while_summary_runs(
         be: Any,
         msgs: Any,
     ) -> str | None:
-        await asyncio.sleep(delay)
+        started["offload"].set()
+        await asyncio.wait_for(started["summary"].wait(), timeout=5)
+        saw_the_other_running.append("offload")
         return await original_offload(be, msgs)
 
-    async def slow_summary(
+    async def summary_while_offload_runs(
         msgs: Any,
     ) -> str:
-        await asyncio.sleep(delay)
+        started["summary"].set()
+        await asyncio.wait_for(started["offload"].wait(), timeout=5)
+        saw_the_other_running.append("summary")
         return await original_summary(msgs)
 
-    middleware._aoffload_to_backend = slow_offload  # type: ignore[assignment]
-    middleware._acreate_summary = slow_summary  # type: ignore[assignment]
+    middleware._aoffload_to_backend = offload_while_summary_runs  # type: ignore[assignment]
+    middleware._acreate_summary = summary_while_offload_runs  # type: ignore[assignment]
 
     messages = make_conversation_messages(num_old=6, num_recent=2)
     state = cast("AgentState[Any]", {"messages": messages})
     runtime = make_mock_runtime()
 
     with mock_get_config():
-        start = time.monotonic()
         result, _ = await call_awrap_model_call(middleware, state, runtime)
-        elapsed = time.monotonic() - start
 
     assert isinstance(result, ExtendedModelResponse)
-    # If sequential, elapsed >= 2 * delay (0.2s). If parallel, elapsed ~ delay (0.1s).
-    assert elapsed < 2 * delay, f"Expected parallel execution (<{2 * delay}s) but took {elapsed:.2f}s"
+    assert sorted(saw_the_other_running) == ["offload", "summary"]
 
 
 # ---------------------------------------------------------------------------
