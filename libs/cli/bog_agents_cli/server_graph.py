@@ -24,6 +24,7 @@ from typing import Any
 
 from bog_agents_cli._post_import import when_imported
 from bog_agents_cli._server_config import ServerConfig
+from bog_agents_cli._stall_schedule import StallDumpSchedule
 from bog_agents_cli.project_utils import ProjectContext, get_server_project_context
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,10 @@ def _dump_asyncio_tasks(stream: Any) -> None:  # noqa: ANN401  # any text-stream
     stream.flush()
 
 
+_WATCHDOG_LOGGER_NAME = "bog_agents_cli.stall_watchdog"
+_watchdog_logger = logging.getLogger(_WATCHDOG_LOGGER_NAME)
+
+
 def _install_stall_diagnostics() -> None:
     """Install faulthandler + a periodic activity heartbeat.
 
@@ -153,6 +158,10 @@ def _install_stall_diagnostics() -> None:
        wedged inside a middleware ``wrap_model_call`` and produces no
        further langgraph events, the heartbeat fires and the user
        (and us) get the exact Python frame that's blocked.
+
+       An idle server is just as quiet, so one quiet period gets a
+       bounded number of dumps at doubling gaps (`StallDumpSchedule`) and
+       the watchdog then stays silent until there is activity again.
 
     Disable by setting ``BOG_AGENTS_STALL_DUMP_SECS=0``. The threshold
     can be raised on slow networks where 45s of model latency is normal.
@@ -190,10 +199,14 @@ def _install_stall_diagnostics() -> None:
         "langgraph_runtime_inmem._persistence",  # flush loop
         "langgraph_api.cron_scheduler",  # cron tick
         "langgraph_api.metadata",  # metadata refresh loop
+        "langgraph_api.metrics_collector",  # a second "Worker stats" emitter
+        # The watchdog's own messages. Counted as progress they would
+        # restart the quiet period on every dump and the dump budget would
+        # never run out.
+        _WATCHDOG_LOGGER_NAME,
     )
 
-    last_activity = [time.monotonic()]
-    last_dump = [0.0]
+    schedule = StallDumpSchedule(interval=interval, start=time.monotonic())
 
     class _ActivityProbe(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:  # noqa: PLR6301
@@ -201,7 +214,7 @@ def _install_stall_diagnostics() -> None:
             for prefix in noise_logger_prefixes:
                 if name.startswith(prefix):
                     return
-            last_activity[0] = time.monotonic()
+            schedule.activity(time.monotonic())
 
     probe = _ActivityProbe(level=logging.DEBUG)
     logging.getLogger().addHandler(probe)
@@ -217,26 +230,27 @@ def _install_stall_diagnostics() -> None:
             except BaseException:  # noqa: S112  # daemon must never die on signal during shutdown
                 continue
             now = time.monotonic()
-            quiet_for = now - last_activity[0]
-            since_last_dump = now - last_dump[0]
-            if quiet_for < interval:
-                continue
-            # Throttle: don't dump more often than every ``interval``
-            # seconds even if the stall persists.
-            if since_last_dump < interval:
+            # An idle server is as quiet as a wedged one, so one quiet
+            # period gets a few dumps at doubling gaps and then silence
+            # until something happens again. Dumping on every interval
+            # wrote thousands of identical dumps into the log of a session
+            # left open overnight.
+            if not schedule.due(now):
                 continue
             try:
-                logger.warning(
+                _watchdog_logger.warning(
                     "stall-watchdog: no log activity for %.0fs (>= %.0fs threshold); "
-                    "dumping all thread stacks AND asyncio tasks for diagnosis",
-                    quiet_for,
+                    "dumping all thread stacks AND asyncio tasks for diagnosis "
+                    "(dump %d of %d for this quiet period)",
+                    schedule.quiet_for(now),
                     interval,
+                    schedule.dumps_in_quiet_period,
+                    schedule.max_dumps,
                 )
                 faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
                 _dump_asyncio_tasks(sys.stderr)
             except Exception:  # diagnostics must never crash the server
-                logger.exception("stall-watchdog: dump_traceback failed")
-            last_dump[0] = now
+                _watchdog_logger.exception("stall-watchdog: dump_traceback failed")
 
     t = threading.Thread(
         target=_heartbeat_loop,
