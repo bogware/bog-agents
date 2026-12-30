@@ -2495,6 +2495,10 @@ class BogAgentsApp(App):
         handler_name = COMMAND_HANDLER_MAP.get(command_name)
         if handler_name is None:
             return None
+        if ":" in handler_name:  # `<module>:<function>` text command, no App method
+            from bog_agents_cli.commands._text import bind_text_command
+
+            return bind_text_command(self, handler_name)
         handler = getattr(self, handler_name, None)
         if handler is None:
             logger.warning("No handler method found for slash command %s", command_name)
@@ -3299,15 +3303,6 @@ class BogAgentsApp(App):
 
         await self._mount_message(UserMessage(command))
         await run_fork_command(self, command)
-
-    async def _handle_actionlog_command(self, command: str) -> None:
-        """`/actionlog` — verify, export or prune the hash-chained action log (ROADMAP #74)."""
-        from bog_agents_cli.action_log_controller import run_actionlog_command
-
-        await self._mount_message(UserMessage(command))
-        await self._mount_message(
-            AppMessage(await asyncio.to_thread(run_actionlog_command, command))
-        )
 
     async def _handle_findings_command(self, command: str) -> None:
         """`/findings` — the project's findings ledger (ROADMAP #59 / #70)."""

@@ -66,6 +66,6 @@ COMMANDS: tuple[SlashCommand, ...] = (
                 ),
             ),
         ),
-        handler_method="_handle_actionlog_command",
+        handler_method="action_log_controller:run_actionlog_command",
     ),
 )

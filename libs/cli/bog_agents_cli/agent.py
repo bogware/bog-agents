@@ -2400,74 +2400,28 @@ def create_cli_agent(
     except Exception:
         logger.warning("dreamscape middleware setup failed; skipping", exc_info=True)
 
-    # Worktree isolation middleware (Feature #1)
-    if sandbox is None and enable_git_tools:
-        from bog_agents.middleware.worktree import WorktreeMiddleware
-
-        working_dir = effective_cwd or Path.cwd()
-        agent_middleware.append(WorktreeMiddleware(working_dir=working_dir))
-
-    # Wave V removed MultiAgentOrchestratorMiddleware (it was a STUB
-    # whose import is no longer available). Multi-agent orchestration
-    # is handled today by /orchestrate + the sub-agent system, not by
-    # a dedicated middleware.
-
-    # Smart context middleware (Features #13-18)
-    from bog_agents.middleware.smart_context import SmartContextMiddleware
+    # Opt-in tool groups (worktree, browser, pr, testing, enterprise, ...).
+    #
+    # These twelve tool-only middleware used to be attached to every agent:
+    # 70 tool schemas, about 5.4K tokens on every model request, for tools the
+    # average coding turn never calls. They are now enabled per group through
+    # `[tools] groups` / `/tools` (see `tool_groups.py`); `all` restores the
+    # previous stack, in the same order.
+    #
+    # Wave V removed MultiAgentOrchestratorMiddleware (it was a STUB whose
+    # import is no longer available). Multi-agent orchestration is handled
+    # today by /orchestrate + the sub-agent system, not a dedicated middleware.
+    from bog_agents_cli.tool_groups import build_group_middleware, enabled_groups
 
     working_dir = effective_cwd or Path.cwd()
-    agent_middleware.append(SmartContextMiddleware(working_dir=working_dir))
-
-    # Conversation branching middleware (Features #14, #16)
-    from bog_agents.middleware.conversation_branch import ConversationBranchMiddleware
-
-    agent_middleware.append(ConversationBranchMiddleware(working_dir=working_dir))
-
-    # Image input middleware (Features #19-23)
-    from bog_agents.middleware.image_input import ImageInputMiddleware
-
-    agent_middleware.append(ImageInputMiddleware(working_dir=working_dir))
-
-    # Browser agent middleware (Features #24-27)
-    from bog_agents.middleware.browser_agent import BrowserAgentMiddleware
-
-    agent_middleware.append(BrowserAgentMiddleware(working_dir=working_dir))
-
-    # PR management middleware (Features #28-34)
-    if sandbox is None:
-        from bog_agents.middleware.pr_management import PRManagementMiddleware
-
-        agent_middleware.append(PRManagementMiddleware(working_dir=working_dir))
-
-    # Test generation middleware (Features #35-38, 40)
-    from bog_agents.middleware.test_generation import TestGenerationMiddleware
-
-    agent_middleware.append(TestGenerationMiddleware(working_dir=working_dir))
-
-    # Enterprise middleware (Features #51-57)
-    from bog_agents.middleware.enterprise import EnterpriseMiddleware
-
-    agent_middleware.append(EnterpriseMiddleware(working_dir=working_dir))
-
-    # Multi-model middleware (Features #58, #72, #73)
-    from bog_agents.middleware.multi_model import MultiModelMiddleware
-
-    agent_middleware.append(MultiModelMiddleware())
-
-    # Code intelligence middleware (Features #59-75)
-    from bog_agents.middleware.code_intelligence import CodeIntelligenceMiddleware
-
-    agent_middleware.append(CodeIntelligenceMiddleware(working_dir=working_dir))
-
-    # Plugin system middleware (Features #7-12)
-    from bog_agents.middleware.plugin_system import PluginSystemMiddleware
-
-    agent_middleware.append(PluginSystemMiddleware())
-
-    # Notifications middleware (Features #42-47, 49)
-    from bog_agents.middleware.notifications import NotificationsMiddleware
-
-    agent_middleware.append(NotificationsMiddleware())
+    agent_middleware.extend(
+        build_group_middleware(
+            enabled_groups(),
+            working_dir=working_dir,
+            remote_sandbox=sandbox is not None,
+            git_tools=enable_git_tools,
+        )
+    )
 
     # Goal tools — a durable objective + acceptance-criteria rubric that survive
     # across turns and are re-injected into the system prompt every model call.

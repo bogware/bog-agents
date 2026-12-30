@@ -3125,10 +3125,11 @@ class TestSlashCommandsRegistered:
     def test_all_handlers_resolve_on_app(self) -> None:
         from bog_agents_cli.app import BogAgentsApp
         from bog_agents_cli.commands import COMMANDS
+        from bog_agents_cli.commands._text import find_handler
 
         for c in COMMANDS:
             if c.handler_method:
-                assert hasattr(BogAgentsApp, c.handler_method), (
+                assert find_handler(BogAgentsApp, c.handler_method) is not None, (
                     f"{c.spec.name} → BogAgentsApp.{c.handler_method} missing"
                 )
 

@@ -52,9 +52,15 @@ def test_missing_handler_is_reported() -> None:
     class _NoHandlers:
         pass
 
+    from bog_agents_cli.commands._text import is_text_command
+
     audits = audit_command_surface(app_cls=_NoHandlers)
-    assert audits and all(not a.ok for a in audits)
+    app_bound = [a for a in audits if not is_text_command(a.handler)]
+    assert app_bound and all(not a.ok for a in app_bound)
     assert any("is missing on _NoHandlers" in p for a in audits for p in a.problems)
+    # A `<module>:<function>` text command needs no App method, so it stays honest.
+    text_commands = [a for a in audits if is_text_command(a.handler)]
+    assert text_commands and all(a.ok for a in text_commands)
 
 
 def test_dead_middleware_lookup_is_flagged() -> None:

@@ -108,6 +108,7 @@ def audit_command_surface(app_cls: type | None = None) -> list[CommandAudit]:
         One `CommandAudit` per registered command, in registry order.
     """
     from bog_agents_cli.commands import COMMANDS
+    from bog_agents_cli.commands._text import find_handler
 
     if app_cls is None:
         from bog_agents_cli.app import BogAgentsApp
@@ -119,7 +120,7 @@ def audit_command_surface(app_cls: type | None = None) -> list[CommandAudit]:
         spec = command.spec
         handler_name = command.handler_method
         problems: list[str] = []
-        handler = getattr(app_cls, handler_name, None)
+        handler = find_handler(app_cls, handler_name)
         source = ""
         if handler is None:
             problems.append(f"handler {handler_name} is missing on {app_cls.__name__}")

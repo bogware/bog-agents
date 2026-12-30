@@ -522,11 +522,12 @@ class TestSlashCommandRegistry:
         """Every registered command must reference a real method on BogAgentsApp."""
         from bog_agents_cli.app import BogAgentsApp
         from bog_agents_cli.commands import COMMANDS
+        from bog_agents_cli.commands._text import find_handler
 
         for cmd in COMMANDS:
             handler = cmd.handler_method
             if not handler:
                 continue
-            assert hasattr(BogAgentsApp, handler), (
+            assert find_handler(BogAgentsApp, handler) is not None, (
                 f"{cmd.spec.name} → BogAgentsApp.{handler} not found"
             )

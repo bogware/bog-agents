@@ -551,6 +551,15 @@ _STATIC_OPTIONS: tuple[ConfigOption, ...] = (
         toml_keys=("tools", "advisor_max_questions"),
     ),
     ConfigOption(
+        key="tools.groups",
+        group="Tools",
+        summary="Comma-separated opt-in tool groups to attach beyond the core coding tools (worktree, context, branches, images, browser, pr, testing, enterprise, models, codeintel, plugins, notifications; `all` for every group). Each group's schemas are sent on every request; see `/tools`.",
+        kind=OptionKind.STR,
+        default="",
+        env_var=_env_vars.TOOL_GROUPS,
+        toml_keys=("tools", "groups"),
+    ),
+    ConfigOption(
         key="web.allowed_domains",
         group="Tools",
         summary="Comma-separated domains the web tools may fetch (suffix-matched: example.com covers api.example.com). Empty = any public host.",

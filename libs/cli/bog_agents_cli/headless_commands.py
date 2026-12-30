@@ -354,6 +354,27 @@ def _cmd_findings(args: str) -> HeadlessResult:
     return HeadlessResult(ok=ok, text=text, data=data)
 
 
+def _cmd_tools(args: str) -> HeadlessResult:
+    """Show or change the opt-in tool groups (headless twin of `/tools`)."""
+    from bog_agents_cli.tool_groups import (
+        GROUP_NAMES,
+        enabled_groups,
+        run_tools_command,
+    )
+
+    text = run_tools_command(args)
+    failed = text.startswith(("Unknown", "Usage:", "Could not"))
+    enabled = enabled_groups()
+    return HeadlessResult(
+        ok=not failed,
+        text=text,
+        data={
+            "enabled": [name for name in GROUP_NAMES if name in enabled],
+            "groups": list(GROUP_NAMES),
+        },
+    )
+
+
 # Registry of headless-capable commands: name -> (description, handler).
 def _cmd_tokens(args: str) -> HeadlessResult:
     """Measure the CLI agent's fixed per-turn cost (headless twin of ``/tokens middleware``).
@@ -398,6 +419,10 @@ HEADLESS_COMMANDS: dict[str, tuple[str, Callable[[str], HeadlessResult]]] = {
     "tokens": (
         "Harness overhead per turn, attributed per middleware and tool (tokens middleware [--mini])",
         _cmd_tokens,
+    ),
+    "tools": (
+        "Show or change the opt-in tool groups (tools | tools enable <group>... | tools disable <group>... | tools all | tools none)",
+        _cmd_tools,
     ),
     "memory": (
         "Memory rebuild: rebuild (dedup) | status | show | apply | discard",
