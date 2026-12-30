@@ -1073,7 +1073,7 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                 return f"Error: {result.error}"
             filtered = apply_permissions_to_ls_result(self._permissions, result)
             paths = [fi.get("path", "") for fi in filtered.entries or []]
-            return str(truncate_if_too_long(paths))
+            return str(truncate_if_too_long(paths, token_limit=self._tool_token_limit_before_evict))
 
         def sync_ls(
             runtime: ToolRuntime[None, FilesystemState],
@@ -1518,7 +1518,7 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                 return f"Error: {result.error}"
             filtered = apply_permissions_to_glob_result(self._permissions, result)
             paths = [fi.get("path", "") for fi in filtered.matches or []]
-            rendered = str(truncate_if_too_long(paths))
+            rendered = str(truncate_if_too_long(paths, token_limit=self._tool_token_limit_before_evict))
             if filtered.truncated:
                 return f"{rendered}\n\n{SEARCH_TRUNCATION_NOTE}"
             return rendered
@@ -1606,11 +1606,11 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
             matches = filtered.matches or []
             if filtered.error and not matches:
                 return filtered.error
-            rendered = truncate_if_too_long(format_grep_matches(matches, output_mode))
+            rendered = truncate_if_too_long(format_grep_matches(matches, output_mode), token_limit=self._tool_token_limit_before_evict)
             if filtered.error:
                 # Truncate the error separately so the already-size-limited partial
                 # matches survive being appended to it.
-                return f"{truncate_if_too_long(filtered.error)}\n\nPartial matches:\n{rendered}"
+                return f"{truncate_if_too_long(filtered.error, token_limit=self._tool_token_limit_before_evict)}\n\nPartial matches:\n{rendered}"
             notes: list[str] = []
             if filtered.truncated:
                 notes.append(SEARCH_TRUNCATION_NOTE)

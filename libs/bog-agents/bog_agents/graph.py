@@ -734,6 +734,11 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
         A configured bog-agents agent.
     """
     f = _resolve_feature_config(config=config, features=features, legacy_flags=legacy_feature_flags)
+    # A tool-result limit sized to the model's window (FeatureConfig.tool_result_token_limit).
+    # Left out entirely when unset so FilesystemMiddleware keeps its own default.
+    _filesystem_limits: dict[str, Any] = {}
+    if f.tool_result_token_limit is not None and f.tool_result_token_limit > 0:
+        _filesystem_limits["tool_token_limit_before_evict"] = f.tool_result_token_limit
 
     # Capture the raw model spec string (if any) before it is resolved to a
     # `BaseChatModel`, so a registered `HarnessProfile` can be looked up by the
@@ -854,6 +859,7 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
                     backend=backend,
                     custom_tool_descriptions=_subagent_profile.tool_description_overrides,
                     _permissions=subagent_permissions,
+                    **_filesystem_limits,
                 ),
             ]
             if subagent_permissions:
@@ -951,6 +957,7 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
                 backend=backend,
                 custom_tool_descriptions=_profile.tool_description_overrides,
                 _permissions=permissions,
+                **_filesystem_limits,
             ),
         ]
         if permissions:
@@ -1497,6 +1504,7 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
                 backend=backend,
                 custom_tool_descriptions=_profile.tool_description_overrides,
                 _permissions=permissions,
+                **_filesystem_limits,
             )
         )
     # Only install SubAgentMiddleware (the `task` tool backend) when there is at

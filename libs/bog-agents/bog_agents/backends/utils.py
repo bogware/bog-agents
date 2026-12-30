@@ -634,24 +634,75 @@ def perform_string_replacement(
 
 
 @overload
-def truncate_if_too_long(result: list[str]) -> list[str]: ...
+def truncate_if_too_long(result: list[str], *, token_limit: int | None = None) -> list[str]: ...
 
 
 @overload
-def truncate_if_too_long(result: str) -> str: ...
+def truncate_if_too_long(result: str, *, token_limit: int | None = None) -> str: ...
 
 
-def truncate_if_too_long(result: list[str] | str) -> list[str] | str:
-    """Truncate list or string result if it exceeds token limit (rough estimate: 4 chars/token)."""
+def truncate_if_too_long(result: list[str] | str, *, token_limit: int | None = None) -> list[str] | str:
+    """Truncate a list or string result that exceeds a token limit (rough estimate: 4 chars/token).
+
+    Args:
+        result: The tool result.
+        token_limit: Limit to apply when it is lower than `TOOL_RESULT_TOKEN_LIMIT`.
+            A model with a small context window needs less than the default; a
+            higher value never raises the limit.
+
+    Returns:
+        `result`, cut at the limit with `TRUNCATION_GUIDANCE` appended when it was too long.
+    """
+    limit = TOOL_RESULT_TOKEN_LIMIT if token_limit is None or token_limit <= 0 else min(token_limit, TOOL_RESULT_TOKEN_LIMIT)
+    max_chars = limit * 4
     if isinstance(result, list):
         total_chars = sum(len(item) for item in result)
-        if total_chars > TOOL_RESULT_TOKEN_LIMIT * 4:
-            return result[: len(result) * TOOL_RESULT_TOKEN_LIMIT * 4 // total_chars] + [TRUNCATION_GUIDANCE]  # noqa: RUF005  # Concatenation preferred for clarity
+        if total_chars > max_chars:
+            return result[: len(result) * max_chars // total_chars] + [TRUNCATION_GUIDANCE]  # noqa: RUF005  # Concatenation preferred for clarity
         return result
     # string
-    if len(result) > TOOL_RESULT_TOKEN_LIMIT * 4:
-        return result[: TOOL_RESULT_TOKEN_LIMIT * 4] + "\n" + TRUNCATION_GUIDANCE
+    if len(result) > max_chars:
+        return result[:max_chars] + "\n" + TRUNCATION_GUIDANCE
     return result
+
+
+def truncate_middle(text: str, limit: int, *, head_share: float = 0.3) -> tuple[str, bool]:
+    """Cut text that exceeds `limit` characters out of its middle, keeping both ends.
+
+    Command output puts what matters last: the failing assertion, the error,
+    the summary line. Keeping only the start of an over-long output discards
+    exactly that, so most of the budget goes to the end and the start keeps
+    enough to show what ran.
+
+    Cuts land on line boundaries when one is close.
+
+    Args:
+        text: The output.
+        limit: Maximum characters to keep. Zero or less disables truncation.
+        head_share: Fraction of `limit` given to the start of the text.
+
+    Returns:
+        `(text, truncated)`. When truncated, a marker line states how many
+            characters were left out.
+    """
+    if limit <= 0 or len(text) <= limit:
+        return text, False
+    head_budget = int(limit * head_share)
+    tail_budget = limit - head_budget
+
+    head = text[:head_budget]
+    newline = head.rfind("\n")
+    if newline >= head_budget * 0.8:
+        head = head[: newline + 1]
+
+    tail = text[len(text) - tail_budget :]
+    newline = tail.find("\n")
+    if 0 <= newline <= tail_budget * 0.2:
+        tail = tail[newline + 1 :]
+
+    omitted = len(text) - len(head) - len(tail)
+    separator = "" if not head or head.endswith("\n") else "\n"
+    return f"{head}{separator}\n... [{omitted:,} characters omitted from the middle of the output] ...\n\n{tail}", True
 
 
 # ---------------------------------------------------------------------------

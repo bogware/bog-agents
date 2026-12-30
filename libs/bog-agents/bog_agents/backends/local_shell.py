@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 from bog_agents.backends.background_shell import BackgroundResult, BackgroundShellManager
 from bog_agents.backends.filesystem import FilesystemBackend
 from bog_agents.backends.protocol import ExecuteResponse, SandboxBackendProtocol
+from bog_agents.backends.utils import truncate_middle
 from bog_agents.sandbox import egress_proxy, local_sandbox
 
 if TYPE_CHECKING:
@@ -533,12 +534,9 @@ class LocalShellBackend(FilesystemBackend, SandboxBackendProtocol):
 
             output = "\n".join(output_parts) if output_parts else "<no output>"
 
-            # Check for truncation
-            truncated = False
-            if len(output) > self._max_output_bytes:
-                output = output[: self._max_output_bytes]
-                output += f"\n\n... Output truncated at {self._max_output_bytes} bytes."
-                truncated = True
+            # Over the cap, keep both ends: stderr and the last lines of a long
+            # run are where the failure is, and both sit at the end.
+            output, truncated = truncate_middle(output, self._max_output_bytes)
 
             # Add exit code info if non-zero
             if result.returncode != 0:
@@ -706,13 +704,11 @@ class LocalShellBackend(FilesystemBackend, SandboxBackendProtocol):
     def _response_from_background(self, snap: BackgroundResult) -> ExecuteResponse:
         """Convert a finished background snapshot into an `ExecuteResponse`."""
         output = snap.output or "<no output>"
-        truncated = snap.truncated
-        if len(output) > self._max_output_bytes:
-            output = output[: self._max_output_bytes]
-            output += f"\n\n... Output truncated at {self._max_output_bytes} bytes."
-            truncated = True
+        output, cut = truncate_middle(output, self._max_output_bytes)
+        truncated = snap.truncated or cut
         if snap.exit_code:
             output = f"{output.rstrip()}\n\nExit code: {snap.exit_code}"
+
         return ExecuteResponse(output=output, exit_code=snap.exit_code or 0, truncated=truncated)
 
     def poll_background(self, task_id: str) -> BackgroundResult | None:

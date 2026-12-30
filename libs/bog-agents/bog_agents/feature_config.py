@@ -131,6 +131,12 @@ class FeatureConfig:
             (requires ``enable_deferred_tools``; the CLI's ``--mini`` uses it).
         harness_profile: Registry key of a HarnessProfile (e.g. ``"lean"``) merged
             over the model's own profile.
+        tool_result_token_limit: Size in tokens at which a tool result leaves
+            the prompt: larger results are saved to a file and replaced by a
+            preview, and `read_file` / `ls` / `glob` / `grep` output is cut
+            there. `None` keeps the filesystem middleware's default (20,000),
+            which is more than a model with a small context window can hold;
+            set it from the window (the CLI uses a fifth).
         enable_evidence_bundle: Attach `EvidenceBundleMiddleware` so the agent
             can emit a proof-of-work bundle (diff stat, check results, rubric
             verdict) that PR and daemon surfaces attach to their output
@@ -289,6 +295,8 @@ class FeatureConfig:
     # Named harness profile layered over the model's own (ROADMAP #54).
     # `"lean"` ships in-tree; any `register_harness_profile` key works.
     harness_profile: str | None = None
+    # Tool-result size limit in tokens; None = FilesystemMiddleware's default.
+    tool_result_token_limit: int | None = None
     # Proof-of-work evidence bundle (v6 SDK-11). Off by default; the CLI's
     # `--pr --pr-evidence` and daemon dispatch turn it on.
     enable_evidence_bundle: bool = False
