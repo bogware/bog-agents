@@ -163,3 +163,71 @@ class TestInstallPanicHandler:
             assert len(files) == 1
         finally:
             sys.excepthook = original_hook
+
+
+class TestDumpLocation:
+    """A crash dump follows `BOG_AGENTS_HOME` and is written once."""
+
+    def test_default_directory_is_the_configured_home(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home = tmp_path / "custom-home"
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(home))
+        try:
+            msg = "boom"
+            raise RuntimeError(msg)
+        except RuntimeError as e:
+            path = write_panic_dump(e)
+
+        assert path is not None
+        assert path.parent == home / "crash"
+
+    def test_installing_twice_writes_one_dump_in_the_latest_directory(
+        self, tmp_path: Path
+    ) -> None:
+        import sys
+
+        first, second = tmp_path / "first", tmp_path / "second"
+        calls: list[type[BaseException]] = []
+        original_hook = sys.excepthook
+        sys.excepthook = lambda exc_type, _exc, _tb: calls.append(exc_type)
+        try:
+            install_panic_handler(config_dir=first)
+            install_panic_handler(config_dir=second)
+            try:
+                msg = "boom"
+                raise RuntimeError(msg)
+            except RuntimeError as e:
+                sys.excepthook(type(e), e, e.__traceback__)
+        finally:
+            sys.excepthook = original_hook
+
+        assert not (first / "crash").exists()
+        assert len(list((second / "crash").glob("*.log"))) == 1
+        # The hook that predates both installs is still called, exactly once.
+        assert calls == [RuntimeError]
+
+    def test_a_handler_installed_without_a_directory_stays_out_of_the_real_home(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import sys
+
+        home = tmp_path / "isolated"
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(home))
+        real_crash = Path.home() / ".bog-agents" / "crash"
+        before = set(real_crash.glob("*.log")) if real_crash.exists() else set()
+        original_hook = sys.excepthook
+        sys.excepthook = lambda *_args: None
+        try:
+            install_panic_handler()
+            try:
+                msg = "boom"
+                raise RuntimeError(msg)
+            except RuntimeError as e:
+                sys.excepthook(type(e), e, e.__traceback__)
+        finally:
+            sys.excepthook = original_hook
+
+        assert len(list((home / "crash").glob("*.log"))) == 1
+        after = set(real_crash.glob("*.log")) if real_crash.exists() else set()
+        assert after == before

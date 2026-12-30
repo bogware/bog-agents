@@ -53,6 +53,10 @@ _REDACT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+_WRAPPED_HOOK_ATTR = "_bog_panic_wraps"
+"""Set on our excepthook: the hook it replaced. Marks the hook as ours."""
+
+
 def _redact(text: str) -> str:
     """Apply all redaction patterns to ``text``."""
     for pattern, repl in _REDACT_PATTERNS:
@@ -70,8 +74,9 @@ def write_panic_dump(
 
     Args:
         exc: The exception that bubbled.
-        config_dir: User config dir (``~/.bog-agents``). Defaults to
-            ``Path.home() / ".bog-agents"``.
+        config_dir: User config dir. Defaults to `bog_agents_home()`, so the
+            `BOG_AGENTS_HOME` override applies to crash dumps as it does to
+            every other file the CLI keeps.
         extra: Optional caller-supplied fields (e.g. last user prompt,
             current /peat job id). Will be JSON-redacted.
 
@@ -81,7 +86,9 @@ def write_panic_dump(
     """
     try:
         if config_dir is None:
-            config_dir = Path.home() / ".bog-agents"
+            from bog_agents_cli._env_vars import bog_agents_home
+
+            config_dir = bog_agents_home()
         crash_dir = config_dir / "crash"
         crash_dir.mkdir(parents=True, exist_ok=True)
         ts = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
@@ -102,6 +109,12 @@ def write_panic_dump(
     except Exception:
         logger.warning("panic dump failed", exc_info=True)
         return None
+    try:
+        from bog_agents_cli.log_retention import sweep_crash_dumps
+
+        sweep_crash_dumps(crash_dir)
+    except Exception:
+        logger.debug("crash dump retention failed", exc_info=True)
     return path
 
 
@@ -194,13 +207,19 @@ def _format_dump(payload: dict[str, Any]) -> str:
 def install_panic_handler(config_dir: Path | None = None) -> None:
     """Wire ``sys.excepthook`` to write a panic dump on uncaught exceptions.
 
-    Idempotent: calling it twice is safe — the second call replaces the
-    first, but the chain still ends with ``sys.__excepthook__``.
+    Idempotent: a second call replaces the first handler rather than wrapping
+    it, so one crash writes one dump. Whatever hook was installed before the
+    first call stays at the end of the chain.
 
     Args:
         config_dir: Override for the dump output directory.
     """
     previous_hook = sys.excepthook
+    # Already ours: take over its place in the chain. Chaining onto it would
+    # write a second dump, into the earlier handler's directory.
+    wrapped = getattr(previous_hook, _WRAPPED_HOOK_ATTR, None)
+    if wrapped is not None:
+        previous_hook = wrapped
 
     def _hook(exc_type: type[BaseException], exc: BaseException, tb: object) -> None:
         # KeyboardInterrupt / SystemExit shouldn't generate dumps — they
@@ -225,4 +244,5 @@ def install_panic_handler(config_dir: Path | None = None) -> None:
         # prints to the user's terminal (or upstream logger).
         previous_hook(exc_type, exc, tb)  # type: ignore[arg-type]
 
+    setattr(_hook, _WRAPPED_HOOK_ATTR, previous_hook)
     sys.excepthook = _hook
