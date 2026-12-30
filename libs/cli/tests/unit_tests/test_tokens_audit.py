@@ -50,7 +50,10 @@ def test_cli_audit_default_vs_lean_and_headless_twin(
     lean_names = {t.name for t in lean.tools}
     assert {"tool_search", "select", "read_file", "execute"} <= lean_names
     assert len(lean_names) <= len(MINI_KEEP_TOOLS) + 2, sorted(lean_names)
-    assert len(default.tools) > 3 * len(lean_names)
+    # The default profile carries the core tool set only; the niche groups are
+    # opt-in (`tool_groups.py`), so it is about 2.5x lean rather than 7x.
+    assert len(default.tools) > 2 * len(lean_names)
+    assert "create_pr" not in {t.name for t in default.tools}
     names = {m.name for m in default.middleware}
     assert "FilesystemMiddleware" in names and len(names) > 5, names
     text = render_cli_audit(default, harness_profile=None)

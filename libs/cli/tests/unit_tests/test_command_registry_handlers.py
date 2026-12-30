@@ -26,10 +26,12 @@ def test_every_available_spec_has_a_dispatcher_entry() -> None:
 def test_every_dispatcher_entry_maps_to_an_existing_method() -> None:
     from bog_agents_cli.app import BogAgentsApp
     from bog_agents_cli.commands import COMMAND_HANDLER_MAP
+    from bog_agents_cli.commands._text import find_handler
 
     missing: list[str] = []
     for command, handler_name in COMMAND_HANDLER_MAP.items():
-        if not hasattr(BogAgentsApp, handler_name):
+        # An App method, or a `<module>:<function>` controller function.
+        if find_handler(BogAgentsApp, handler_name) is None:
             missing.append(f"{command} -> {handler_name}")
     assert not missing, f"Dispatcher targets a non-existent method: {missing}"
 

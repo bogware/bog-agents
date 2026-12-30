@@ -1125,6 +1125,8 @@ async def run_non_interactive(
     plan_mode: bool = False,
     plan_only: bool = False,
     sink: list[str] | None = None,
+    mini: bool = False,
+    restricted: bool = False,
 ) -> int:
     """Run a single task non-interactively and exit.
 
@@ -1205,10 +1207,20 @@ async def run_non_interactive(
             never registered (the headless `--plan` planning pass).
         sink: When given, the agent's final text is appended to it (the planning
             pass hands its plan to the execution pass this way).
+        mini: Build the agent on the SDK's `lean` harness profile (`--mini`).
+        restricted: Run under the `--restricted` trust profile (ROADMAP #48).
+            Auto-approval and auto mode are forced off, exactly as the
+            interactive path does, and the agent is built without the
+            process-spawning tool set.
 
     Returns:
         Exit code: 0 for success, 1 for error, 130 for keyboard interrupt.
     """
+    if restricted:
+        # ROADMAP #48: a restricted run never starts in bypass / accept-edits.
+        auto_approve = False
+        auto_mode = False
+
     # stderr=True routes all console.print() to stderr; agent response text
     # uses _write_text() -> sys.stdout directly. Both --quiet and --json
     # need stdout reserved for the actual payload — chrome (server-ready,
@@ -1281,6 +1293,15 @@ async def run_non_interactive(
         return 1
 
     result.apply_to_settings()
+    if not quiet:
+        # Say so when the harness shrinks itself to fit a small context window.
+        from bog_agents_cli.local_runtime import plan_fit
+
+        fit_plan = plan_fit(
+            result.context_limit, requested_profile="lean" if mini else None
+        )
+        for note in fit_plan.notes:
+            console.print(Text(note, style="dim"))
     # If the caller passed -r THREAD_ID, resume that thread so its history
     # is loaded into the LangGraph checkpointer; otherwise allocate fresh.
     thread_id = resume_thread_id or generate_thread_id()
@@ -1388,6 +1409,8 @@ async def run_non_interactive(
                 trust_project_mcp=trust_project_mcp,
                 interactive=False,
                 plan_only=plan_only,
+                harness_profile="lean" if mini else None,
+                restricted=restricted,
             )
             try:
                 async with asyncio.timeout(45):

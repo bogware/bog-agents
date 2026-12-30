@@ -18,9 +18,11 @@ def test_every_command_has_unique_name() -> None:
 
 
 def test_every_command_handler_is_real_method() -> None:
+    from bog_agents_cli.commands._text import find_handler
+
     missing: list[str] = []
     for command in COMMANDS:
-        if not hasattr(BogAgentsApp, command.handler_method):
+        if find_handler(BogAgentsApp, command.handler_method) is None:
             missing.append(f"{command.name} -> {command.handler_method}")
     assert not missing, f"commands/ registry points at missing methods: {missing}"
 

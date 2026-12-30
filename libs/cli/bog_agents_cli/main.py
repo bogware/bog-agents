@@ -2628,6 +2628,8 @@ def cli_main() -> None:
                     always_ask=getattr(args, "always_ask", False),
                     auto_mode=getattr(args, "auto_mode", False),
                     plan_mode=getattr(args, "plan_mode", False),
+                    mini=getattr(args, "mini", False),
+                    restricted=getattr(args, "restricted", False),
                 )
             )
             sys.exit(exit_code)

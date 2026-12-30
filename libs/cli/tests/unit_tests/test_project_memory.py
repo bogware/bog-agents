@@ -190,3 +190,82 @@ class TestCollectSources:
 
     def test_returns_empty_when_no_files(self, repo: Path) -> None:
         assert collect_memory_sources(cwd=repo) == []
+
+
+# ---------------------------------------------------------------------------
+# Exclusion — files another component already injects
+# ---------------------------------------------------------------------------
+
+
+class TestExclude:
+    """`MemoryMiddleware` injects AGENTS.md / CLAUDE.md itself; they must not be sent twice."""
+
+    def test_excluded_file_is_skipped_and_others_remain(self, repo: Path) -> None:
+        _write(repo / "AGENTS.md", "agents-marker\n")
+        _write(repo / "CLAUDE.md", "claude-marker\n")
+        _write(repo / ".bog-agents.md", "legacy-marker\n")
+
+        out = load_project_memory(
+            cwd=repo, exclude=[repo / "AGENTS.md", repo / "CLAUDE.md"]
+        )
+
+        assert "agents-marker" not in out
+        assert "claude-marker" not in out
+        assert "legacy-marker" in out
+
+    def test_exclusion_matches_another_spelling_of_the_same_file(
+        self, repo: Path
+    ) -> None:
+        _write(repo / "AGENTS.md", "agents-marker\n")
+        (repo / "sub").mkdir()
+
+        out = load_project_memory(
+            cwd=repo, exclude=[str(repo / "sub" / ".." / "AGENTS.md")]
+        )
+
+        assert "agents-marker" not in out
+
+    def test_everything_excluded_returns_no_block(self, repo: Path) -> None:
+        _write(repo / "AGENTS.md", "agents-marker\n")
+
+        assert load_project_memory(cwd=repo, exclude=[repo / "AGENTS.md"]) == ""
+
+    def test_middleware_sources_cover_the_whole_agents_and_claude_cascade(
+        self, repo: Path
+    ) -> None:
+        """With the middleware's own source list excluded, no AGENTS.md / CLAUDE.md is left here.
+
+        This is the property that keeps a file from being injected by both the
+        system-prompt block and `MemoryMiddleware`: every AGENTS.md / CLAUDE.md
+        this loader would read is also a middleware source.
+        """
+        from bog_agents_cli.project_utils import find_hierarchical_agent_md
+
+        sub = repo / "libs" / "cli"
+        _write(repo / "AGENTS.md", "root-agents\n")
+        _write(repo / "CLAUDE.md", "root-claude\n")
+        _write(repo / "libs" / "AGENTS.md", "mid-agents\n")
+        _write(sub / "CLAUDE.md", "leaf-claude\n")
+        _write(sub / ".bog-agents.md", "leaf-legacy\n")
+
+        middleware_sources = find_hierarchical_agent_md(
+            user_cwd=sub, project_root=repo, home=repo / "no-home"
+        )
+        out = load_project_memory(cwd=sub, exclude=middleware_sources)
+
+        for marker in ("root-agents", "root-claude", "mid-agents", "leaf-claude"):
+            assert marker not in out
+        assert "leaf-legacy" in out
+
+    def test_system_prompt_omits_excluded_memory(self, repo: Path) -> None:
+        from bog_agents_cli.agent import get_system_prompt
+
+        _write(repo / "AGENTS.md", "agents-marker\n")
+
+        with_block = get_system_prompt("test-agent", cwd=repo)
+        without_block = get_system_prompt(
+            "test-agent", cwd=repo, exclude_memory_paths=[repo / "AGENTS.md"]
+        )
+
+        assert "agents-marker" in with_block
+        assert "agents-marker" not in without_block

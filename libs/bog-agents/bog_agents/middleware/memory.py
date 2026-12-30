@@ -207,6 +207,44 @@ def _defang_close_tags(text: str) -> str:
     return _CLOSE_TAG_RE.sub("<\\/agent_memory>", text)
 
 
+def fit_memory_sections(sections: list[tuple[str, str]], max_total_chars: int) -> list[tuple[str, str]]:
+    """Cut memory sources proportionally so that together they fit a character budget.
+
+    Each source keeps the same fraction of its length, from the top and ending
+    on a line boundary where it can, and gains a marker saying how much was
+    kept. The result depends only on the inputs, so the injected prompt stays
+    byte-identical from turn to turn and a provider-side prompt cache holds.
+
+    Args:
+        sections: `(path, text)` pairs in injection order.
+        max_total_chars: Budget for the texts combined (markers excluded).
+
+    Returns:
+        The pairs unchanged when they already fit, otherwise the cut copies.
+    """
+    total = sum(len(text) for _, text in sections)
+    if total <= max_total_chars:
+        return sections
+
+    scale = max_total_chars / total
+    fitted: list[tuple[str, str]] = []
+    for path, text in sections:
+        keep = int(len(text) * scale)
+        head = text[:keep]
+        newline = head.rfind("\n")
+        # Prefer a whole last line, unless that would throw away most of the share.
+        if newline > keep // 2:
+            head = head[:newline]
+        head = head.rstrip()
+        marker = (
+            f"[truncated: the first {len(head):,} of {len(text):,} characters are shown "
+            "to fit this model's context window; read the file for the rest]"
+        )
+        fitted.append((path, f"{head}\n\n{marker}" if head else marker))
+    logger.info("Memory sources cut from %d to %d characters to fit the context budget", total, max_total_chars)
+    return fitted
+
+
 class MemoryMiddleware(AgentMiddleware[MemoryState, ContextT, ResponseT]):
     """Middleware for loading agent memory from `AGENTS.md` files.
 
@@ -231,6 +269,7 @@ class MemoryMiddleware(AgentMiddleware[MemoryState, ContextT, ResponseT]):
         sources: list[str],
         add_cache_control: bool = False,
         system_prompt: str | None = MEMORY_SYSTEM_PROMPT,
+        max_total_chars: int | None = None,
     ) -> None:
         """Initialize the memory middleware.
 
@@ -260,11 +299,22 @@ class MemoryMiddleware(AgentMiddleware[MemoryState, ContextT, ResponseT]):
                      to skip appending entirely (memory is still loaded into
                      `state["memory_contents"]`).
 
+            max_total_chars: Budget, in characters, for all memory sources together.
+                     When the loaded files exceed it, every file is cut to the same
+                     share of its length and marked as truncated, so each keeps its
+                     opening rules and none disappears. For models with a small
+                     context window, where full instruction files would crowd out
+                     the conversation. `None` (the default) applies only the
+                     per-source `MAX_SOURCE_BYTES` cap.
+
         Raises:
             TypeError: If `system_prompt` is not `str` or `None`.
             ValueError: If `system_prompt` is a string missing the `{agent_memory}`
-                format slot.
+                format slot, or `max_total_chars` is not positive.
         """
+        if max_total_chars is not None and max_total_chars <= 0:
+            msg = f"max_total_chars must be positive, got {max_total_chars}"
+            raise ValueError(msg)
         if system_prompt is not None:
             if not isinstance(system_prompt, str):
                 msg = f"system_prompt must be str or None, got {type(system_prompt).__name__}"
@@ -275,6 +325,7 @@ class MemoryMiddleware(AgentMiddleware[MemoryState, ContextT, ResponseT]):
         self._backend = backend
         self.sources = sources
         self._add_cache_control = add_cache_control
+        self._max_total_chars = max_total_chars
         self.system_prompt = system_prompt
 
     def _get_backend(self, state: MemoryState, runtime: Runtime, config: RunnableConfig) -> BackendProtocol:
@@ -349,7 +400,7 @@ class MemoryMiddleware(AgentMiddleware[MemoryState, ContextT, ResponseT]):
         if not contents:
             return template.format(agent_memory="(No memory loaded)")
 
-        sections: list[str] = []
+        loaded: list[tuple[str, str]] = []
         for path in self.sources:
             raw = contents.get(path)
             if not raw:
@@ -358,12 +409,15 @@ class MemoryMiddleware(AgentMiddleware[MemoryState, ContextT, ResponseT]):
             if not stripped:
                 logger.debug("Memory source %s was empty after stripping HTML comments", path)
                 continue
-            sections.append(f"{path}\n\n{stripped}")
+            loaded.append((path, stripped))
 
-        if not sections:
+        if not loaded:
             return template.format(agent_memory="(No memory loaded)")
 
-        memory_body = "\n\n".join(sections)
+        if self._max_total_chars is not None:
+            loaded = fit_memory_sections(loaded, self._max_total_chars)
+
+        memory_body = "\n\n".join(f"{path}\n\n{text}" for path, text in loaded)
         return template.format(agent_memory=memory_body)
 
     def before_agent(self, state: MemoryState, runtime: Runtime, config: RunnableConfig) -> MemoryStateUpdate | None:

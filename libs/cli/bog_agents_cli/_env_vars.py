@@ -212,6 +212,9 @@ THINKING = "BOG_AGENTS_THINKING"
 THINKING_BUDGET = "BOG_AGENTS_THINKING_BUDGET"
 """Token budget for extended thinking / reasoning."""
 
+TOOL_GROUPS = "BOG_AGENTS_TOOL_GROUPS"
+"""Comma-separated opt-in tool groups to attach (`browser,pr`, or `all`); see `tool_groups.py`."""
+
 TOOL_TIMEOUT = "BOG_AGENTS_TOOL_TIMEOUT"
 """Default per-tool execution timeout (seconds)."""
 

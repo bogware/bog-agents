@@ -17,7 +17,7 @@ from bog_agents.backends.filesystem import FilesystemBackend
 from bog_agents.middleware import MemoryMiddleware, SkillsMiddleware
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from bog_agents.backends.sandbox import SandboxBackendProtocol
     from bog_agents.cost_ledger import CostLedger
@@ -886,6 +886,7 @@ def get_system_prompt(
     *,
     interactive: bool = True,
     cwd: str | Path | None = None,
+    exclude_memory_paths: Iterable[str | Path] = (),
 ) -> str:
     """Get the base system prompt for the agent.
 
@@ -902,6 +903,9 @@ def get_system_prompt(
         interactive: When `False`, the prompt is tailored for headless
             non-interactive execution (no human in the loop).
         cwd: Override the working directory shown in the prompt.
+        exclude_memory_paths: Memory files that `MemoryMiddleware` injects
+            itself; they are left out of the block appended here so no file
+            is sent twice.
 
     Returns:
         The system prompt string
@@ -1024,7 +1028,7 @@ def get_system_prompt(
     # Append project + global memory if present
     from bog_agents_cli.project_memory import load_project_memory
 
-    memory_block = load_project_memory(cwd=cwd)
+    memory_block = load_project_memory(cwd=cwd, exclude=exclude_memory_paths)
     if memory_block:
         result = result + memory_block
 
@@ -1608,6 +1612,16 @@ def create_cli_agent(
 
         model = _create_model(model).model
 
+    # Fit the harness to the model's context window. A small window (most
+    # local models: 8K-32K as served) gets the lean profile and a budget for
+    # injected instruction files, instead of a prompt the runtime truncates.
+    from bog_agents_cli.local_runtime import model_window, plan_fit
+
+    fit_plan = plan_fit(model_window(model), requested_profile=harness_profile)
+    harness_profile = fit_plan.harness_profile
+    for note in fit_plan.notes:
+        logger.info("Context fit: %s", note)
+
     tools = list(tools or [])
     # ROADMAP #48: the trust profile (`--restricted`, or the CLI profile's
     # `custom_settings.trust`) decides which tool families exist at all and
@@ -1846,6 +1860,7 @@ def create_cli_agent(
         agent_middleware.append(AskUserMiddleware())
 
     # Add memory middleware
+    memory_sources: list[str] = []
     if enable_memory:
         memory_sources = [str(settings.get_user_agent_md_path(assistant_id))]
         if project_context is not None:
@@ -1853,6 +1868,17 @@ def create_cli_agent(
             # AGENTS.md (closest to the user's actual cwd) is loaded last
             # and gets the most attention from the model.
             hierarchical_paths = project_context.hierarchical_agent_md_paths()
+        elif effective_cwd is not None:
+            # An explicit `cwd` names the project. `settings.project_root` is
+            # wherever the process started, which may be a different
+            # repository whose instructions do not belong in this agent.
+            from bog_agents_cli.project_utils import (
+                find_project_agent_md,
+                find_project_root,
+            )
+
+            cwd_root = find_project_root(effective_cwd)
+            hierarchical_paths = find_project_agent_md(cwd_root) if cwd_root else []
         else:
             hierarchical_paths = list(settings.get_project_agent_md_path())
         memory_sources.extend(str(p) for p in hierarchical_paths)
@@ -1863,6 +1889,13 @@ def create_cli_agent(
                 # spanning multiple roots (user home + project), not agent-supplied input.
                 backend=FilesystemBackend(virtual_mode=False),
                 sources=memory_sources,
+                # Passed only when a budget applies, so a roomy-window session
+                # still runs against an SDK that predates the parameter.
+                **(
+                    {"max_total_chars": fit_plan.memory_char_budget}
+                    if fit_plan.memory_char_budget is not None
+                    else {}
+                ),
             )
         )
         # A `memory_search` tool over the same memory files (Tier-2 #8): lets the
@@ -2163,6 +2196,10 @@ def create_cli_agent(
             sandbox_type=sandbox_type,
             interactive=interactive,
             cwd=effective_cwd,
+            # `MemoryMiddleware` already injects these files (bounded and
+            # defanged); appending them here as well sent every AGENTS.md /
+            # CLAUDE.md twice on each request.
+            exclude_memory_paths=memory_sources,
         )
 
     # Configure interrupt_on based on auto_approve setting
@@ -2391,74 +2428,28 @@ def create_cli_agent(
     except Exception:
         logger.warning("dreamscape middleware setup failed; skipping", exc_info=True)
 
-    # Worktree isolation middleware (Feature #1)
-    if sandbox is None and enable_git_tools:
-        from bog_agents.middleware.worktree import WorktreeMiddleware
-
-        working_dir = effective_cwd or Path.cwd()
-        agent_middleware.append(WorktreeMiddleware(working_dir=working_dir))
-
-    # Wave V removed MultiAgentOrchestratorMiddleware (it was a STUB
-    # whose import is no longer available). Multi-agent orchestration
-    # is handled today by /orchestrate + the sub-agent system, not by
-    # a dedicated middleware.
-
-    # Smart context middleware (Features #13-18)
-    from bog_agents.middleware.smart_context import SmartContextMiddleware
+    # Opt-in tool groups (worktree, browser, pr, testing, enterprise, ...).
+    #
+    # These twelve tool-only middleware used to be attached to every agent:
+    # 70 tool schemas, about 5.4K tokens on every model request, for tools the
+    # average coding turn never calls. They are now enabled per group through
+    # `[tools] groups` / `/tools` (see `tool_groups.py`); `all` restores the
+    # previous stack, in the same order.
+    #
+    # Wave V removed MultiAgentOrchestratorMiddleware (it was a STUB whose
+    # import is no longer available). Multi-agent orchestration is handled
+    # today by /orchestrate + the sub-agent system, not a dedicated middleware.
+    from bog_agents_cli.tool_groups import build_group_middleware, enabled_groups
 
     working_dir = effective_cwd or Path.cwd()
-    agent_middleware.append(SmartContextMiddleware(working_dir=working_dir))
-
-    # Conversation branching middleware (Features #14, #16)
-    from bog_agents.middleware.conversation_branch import ConversationBranchMiddleware
-
-    agent_middleware.append(ConversationBranchMiddleware(working_dir=working_dir))
-
-    # Image input middleware (Features #19-23)
-    from bog_agents.middleware.image_input import ImageInputMiddleware
-
-    agent_middleware.append(ImageInputMiddleware(working_dir=working_dir))
-
-    # Browser agent middleware (Features #24-27)
-    from bog_agents.middleware.browser_agent import BrowserAgentMiddleware
-
-    agent_middleware.append(BrowserAgentMiddleware(working_dir=working_dir))
-
-    # PR management middleware (Features #28-34)
-    if sandbox is None:
-        from bog_agents.middleware.pr_management import PRManagementMiddleware
-
-        agent_middleware.append(PRManagementMiddleware(working_dir=working_dir))
-
-    # Test generation middleware (Features #35-38, 40)
-    from bog_agents.middleware.test_generation import TestGenerationMiddleware
-
-    agent_middleware.append(TestGenerationMiddleware(working_dir=working_dir))
-
-    # Enterprise middleware (Features #51-57)
-    from bog_agents.middleware.enterprise import EnterpriseMiddleware
-
-    agent_middleware.append(EnterpriseMiddleware(working_dir=working_dir))
-
-    # Multi-model middleware (Features #58, #72, #73)
-    from bog_agents.middleware.multi_model import MultiModelMiddleware
-
-    agent_middleware.append(MultiModelMiddleware())
-
-    # Code intelligence middleware (Features #59-75)
-    from bog_agents.middleware.code_intelligence import CodeIntelligenceMiddleware
-
-    agent_middleware.append(CodeIntelligenceMiddleware(working_dir=working_dir))
-
-    # Plugin system middleware (Features #7-12)
-    from bog_agents.middleware.plugin_system import PluginSystemMiddleware
-
-    agent_middleware.append(PluginSystemMiddleware())
-
-    # Notifications middleware (Features #42-47, 49)
-    from bog_agents.middleware.notifications import NotificationsMiddleware
-
-    agent_middleware.append(NotificationsMiddleware())
+    agent_middleware.extend(
+        build_group_middleware(
+            enabled_groups(),
+            working_dir=working_dir,
+            remote_sandbox=sandbox is not None,
+            git_tools=enable_git_tools,
+        )
+    )
 
     # Goal tools — a durable objective + acceptance-criteria rubric that survive
     # across turns and are re-injected into the system prompt every model call.

@@ -261,6 +261,26 @@ COMMANDS: tuple[SlashCommand, ...] = (
     ),
     SlashCommand(
         spec=SlashCommandSpec(
+            "/tools",
+            "Show or change the opt-in tool groups (browser, pr, testing, ...) attached to the agent",
+            "toolset groups enable disable schema tokens browser pr testing plugins",
+            "config",
+            available=True,
+            subcommands=(
+                (
+                    "status",
+                    "List every group, whether it is on and what it costs (default)",
+                ),
+                ("enable", "Turn groups on (usage: /tools enable <group>...)"),
+                ("disable", "Turn groups off (usage: /tools disable <group>...)"),
+                ("all", "Turn every group on"),
+                ("none", "Turn every group off (core tools only)"),
+            ),
+        ),
+        handler_method="tool_groups:run_tools_command",
+    ),
+    SlashCommand(
+        spec=SlashCommandSpec(
             "/vars",
             "Manage secrets and variables (API keys, URLs, tokens)",
             "secrets env config keys tokens credentials",

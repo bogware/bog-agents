@@ -2475,6 +2475,70 @@ class ModelResult:
         settings.model_context_limit = self.context_limit
 
 
+def _apply_served_window(
+    model: BaseChatModel, provider: str | None, model_name: str
+) -> None:
+    """Set an Ollama model's `max_input_tokens` to the window the server will serve.
+
+    Ollama allocates whatever context the request (`num_ctx`), the Modelfile or
+    the server default says, usually far below the model's trained maximum, and
+    silently drops the head of any prompt that does not fit. Without this the
+    profile carries no window at all, so nothing downstream (compaction
+    triggers, the harness fit, the status bar) knows how little room there is.
+
+    A `max_input_tokens` the user configured stands when it fits inside the
+    served window; a larger one cannot be honoured by the server and is
+    lowered with a warning. Discovery failures leave the profile untouched.
+
+    Args:
+        model: The constructed chat model.
+        provider: Resolved provider name.
+        model_name: Model tag, as the server knows it.
+    """
+    if provider != "ollama":
+        return
+    from bog_agents_cli import local_runtime
+
+    try:
+        from bog_agents_cli.provider_catalog import _normalize_ollama_host
+
+        base_url = getattr(model, "base_url", None) or _normalize_ollama_host(
+            os.environ.get("OLLAMA_HOST")
+        )
+        info = local_runtime.fetch_ollama_show(model_name, base_url)
+        window = local_runtime.resolve_ollama_window(
+            info, num_ctx=getattr(model, "num_ctx", None)
+        )
+    except Exception:  # discovery is best-effort; never block model creation
+        logger.debug(
+            "Ollama context discovery failed for %s", model_name, exc_info=True
+        )
+        return
+    if window is None:
+        return
+
+    profile = getattr(model, "profile", None)
+    configured = profile.get("max_input_tokens") if isinstance(profile, dict) else None
+    if isinstance(configured, int) and not isinstance(configured, bool):
+        if configured <= window.tokens:
+            return
+        logger.warning(
+            "max_input_tokens=%d for ollama:%s is larger than the %d-token window the server will serve (%s); "
+            "using %d. Raise `num_ctx` to give the model more room.",
+            configured,
+            model_name,
+            window.tokens,
+            window.source,
+            window.tokens,
+        )
+    _apply_profile_overrides(
+        model,
+        {"max_input_tokens": window.tokens},
+        model_name,
+        label=f"Ollama served window ({window.source})",
+    )
+
+
 def _apply_profile_overrides(
     model: BaseChatModel,
     overrides: dict[str, Any],
@@ -2701,6 +2765,10 @@ def create_model(
             label="CLI --profile-override",
             raise_on_failure=True,
         )
+
+    # A local runtime serves the window it was told to allocate, not the
+    # model's trained maximum: ask it, so the limit below is the real one.
+    _apply_served_window(model, resolved_provider, model_name)
 
     # Extract context limit from model profile (if available)
     context_limit: int | None = None
