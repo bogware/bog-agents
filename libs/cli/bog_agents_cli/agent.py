@@ -143,6 +143,35 @@ def _configured_fallbacks() -> list[str]:
         return []
 
 
+_LOCAL_MODEL_ATTEMPTS = 3
+"""Tries per model call on a local runtime (one call plus two retries)."""
+
+
+def _is_local_model(model: object) -> bool:
+    """Whether the session's model is served by a runtime on the user's own hardware.
+
+    Args:
+        model: The resolved chat model.
+
+    Returns:
+        `True` for Ollama and for any OpenAI-compatible local server.
+    """
+    if type(model).__name__ == "ChatOllama":
+        return True
+    provider = (settings.model_provider or "").strip().lower()
+    if provider == "ollama":
+        return True
+    try:
+        from bog_agents_cli.local_provider import is_openai_compatible
+
+        return is_openai_compatible(provider)
+    except Exception:
+        logger.debug(
+            "Could not tell whether %r is a local provider", provider, exc_info=True
+        )
+        return False
+
+
 def _model_label(model: object) -> str:
     """How a resolved chat model is named in failover notes."""
     for attr in ("model_name", "model", "model_id"):
@@ -2549,6 +2578,22 @@ def create_cli_agent(
                     primary_label=_model_label(model),
                 )
             )
+
+    # A local runtime fails in ways a second attempt fixes: the server is still
+    # loading the model, or the model wrote prose inside a tool call and the
+    # runtime answered HTTP 500 ("error parsing tool call") instead of a reply.
+    # Either used to end the turn with a traceback. Appended after failover, so
+    # it sits inside it: the same model is tried again before another is chosen.
+    if not model_is_bedrock and _is_local_model(model):
+        from bog_agents.middleware.provider_retry import ProviderRetryMiddleware
+
+        agent_middleware.append(
+            ProviderRetryMiddleware(
+                max_attempts=_LOCAL_MODEL_ATTEMPTS,
+                initial_delay_s=0.25,
+                max_delay_s=2.0,
+            )
+        )
 
     # Street sweeper (opt-in) — attach the per-cwd singleton instance, disabled
     # by default. `/sweep on` flips it live without a rebuild. Pointing it at the

@@ -1,0 +1,117 @@
+"""A failed model call on a local runtime gets another attempt."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from bog_agents_cli import agent as agent_module
+from bog_agents_cli.agent import (
+    _is_local_model,
+    _sandboxed_working_dir_section,
+    get_system_prompt,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _build(tmp_path: Path, model: Any = None) -> Any:  # noqa: ANN401 - a fake chat model / compiled graph
+    from bog_agents.token_audit import RecordingChatModel
+
+    from bog_agents_cli.agent import create_cli_agent
+
+    return create_cli_agent(
+        model=model or RecordingChatModel(),
+        assistant_id="agent",
+        auto_approve=True,
+        cwd=tmp_path,
+    )
+
+
+def _has_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> bool:
+    from bog_agents import graph as graph_module
+
+    names: list[str] = []
+    original = graph_module._validate_middleware_ordering
+
+    def _spy(middleware_list: list[Any]) -> None:
+        names.extend(type(m).__name__ for m in middleware_list)
+        return original(middleware_list)
+
+    monkeypatch.setattr(graph_module, "_validate_middleware_ordering", _spy)
+    _build(tmp_path)
+    return "ProviderRetryMiddleware" in names
+
+
+class TestLocalModelRetry:
+    @pytest.mark.parametrize("provider", ["ollama", "local", "Ollama"])
+    def test_a_local_provider_gets_a_second_attempt(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str
+    ) -> None:
+        monkeypatch.setattr(agent_module.settings, "model_provider", provider)
+
+        assert _has_retry(tmp_path, monkeypatch) is True
+
+    @pytest.mark.parametrize("provider", ["anthropic", "openai", None])
+    def test_a_hosted_provider_is_left_as_it_was(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str | None
+    ) -> None:
+        monkeypatch.setattr(agent_module.settings, "model_provider", provider)
+
+        assert _has_retry(tmp_path, monkeypatch) is False
+
+    def test_an_ollama_model_is_recognised_by_its_class(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(agent_module.settings, "model_provider", None)
+        ChatOllama = type("ChatOllama", (), {})  # noqa: N806 - stands in for the langchain class of that name
+
+        assert _is_local_model(ChatOllama()) is True
+        assert _is_local_model(object()) is False
+
+    async def test_a_malformed_tool_call_from_the_runtime_is_tried_again(self) -> None:
+        from bog_agents.middleware.provider_retry import ProviderRetryMiddleware
+
+        class ResponseError(Exception):
+            """Shaped like `ollama.ResponseError`: the server's text and its HTTP status."""
+
+            status_code = 500
+
+        calls: list[int] = []
+
+        async def _model(_request: object) -> str:
+            calls.append(1)
+            if len(calls) == 1:
+                msg = "error parsing tool call: raw='Let me look.{\"path\":\"/\"}', err=invalid character 'L'"
+                raise ResponseError(msg)
+            return "reply"
+
+        middleware = ProviderRetryMiddleware(
+            max_attempts=3, initial_delay_s=0, max_delay_s=0
+        )
+
+        assert await middleware.awrap_model_call(object(), _model) == "reply"  # type: ignore[arg-type]
+        assert len(calls) == 2
+
+    async def test_a_request_the_runtime_rejects_is_not_tried_again(self) -> None:
+        from bog_agents.middleware.provider_retry import ProviderRetryMiddleware
+
+        class ResponseError(Exception):
+            status_code = 400
+
+        calls: list[int] = []
+
+        async def _model(_request: object) -> str:
+            calls.append(1)
+            msg = "registry.ollama.ai/library/x does not support tools"
+            raise ResponseError(msg)
+
+        middleware = ProviderRetryMiddleware(
+            max_attempts=3, initial_delay_s=0, max_delay_s=0
+        )
+
+        with pytest.raises(ResponseError):
+            await middleware.awrap_model_call(object(), _model)  # type: ignore[arg-type]
+        assert len(calls) == 1
