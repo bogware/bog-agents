@@ -2560,6 +2560,9 @@ def create_cli_agent(
             cache_diagnostics_dir=str(_cache_diagnostics_dir()),
             # ROADMAP #54: `--mini` selects the SDK's lean profile.
             harness_profile=harness_profile or None,
+            # A single tool result may take at most a fifth of a small window;
+            # None (roomy or unknown window) keeps the SDK default.
+            tool_result_token_limit=fit_plan.tool_result_token_budget,
             # `--mini` also hides every non-core tool schema behind the
             # `tool_search` / `select` metatools (allowlist mode).
             enable_deferred_tools=harness_profile == "lean",
