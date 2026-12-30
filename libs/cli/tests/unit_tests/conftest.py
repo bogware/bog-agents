@@ -1,11 +1,21 @@
 """Shared fixtures for CLI unit tests."""
 
 import contextlib
+import os
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+# Some of the package resolves the bog-agents home while it is being imported
+# (the shared log handler, module-level path constants). That happens during
+# collection, before the per-test `_isolated_bog_home` fixture below, so those
+# captured the developer's real `~/.bog-agents`: a full run appended to the
+# real log there. Set a home for the whole run before anything is imported.
+# `tempfile.gettempdir()` is the per-session root `tests/conftest.py` set up.
+os.environ["BOG_AGENTS_HOME"] = str(Path(tempfile.gettempdir()) / "bog-home")
 
 
 @pytest.fixture(autouse=True, scope="session")
