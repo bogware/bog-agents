@@ -10,11 +10,13 @@ import subprocess
 import sys
 import time
 import warnings
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 
 import anyio
 
+from bog_agents.backends._project_files import names_skipped_dir, pattern_targets_skipped_dir, project_files, walk_files
 from bog_agents.backends.protocol import (
     DEFAULT_GREP_TIMEOUT,
     BackendProtocol,
@@ -1013,59 +1015,36 @@ class FilesystemBackend(BackendProtocol):
 
         return results, False
 
-    def glob(self, pattern: str, path: str | None = "/") -> GlobResult:  # Complex virtual_mode logic
-        """Find files matching a glob pattern.
+    def _collect_glob_matches(
+        self,
+        candidates: Iterable[str],
+        search_path: Path,
+        matches_pattern: Callable[[str], bool],
+        deadline: float,
+    ) -> tuple[list[FileInfo], bool]:
+        """Filter candidate paths down to the files matching a glob pattern.
 
         Args:
-            pattern: Glob pattern to match files against (e.g., `'*.py'`, `'**/*.txt'`).
-            path: Base directory to search from. `None` or `'/'` means the backend
-                root.
+            candidates: Paths to consider, relative to `search_path`.
+            search_path: The search root the pattern is relative to.
+            matches_pattern: Matcher from `compile_recursive_glob`.
+            deadline: `time.monotonic()` value after which the scan stops.
 
         Returns:
-            `GlobResult` whose `matches` are `FileInfo` dicts for matching files,
-                sorted by path. `truncated` is `True` when the walk exceeded its
-                wall-clock budget and `matches` is therefore partial.
-
-        Raises:
-            ValueError: If the pattern attempts traversal in `virtual_mode`.
+            `(matches, truncated)`. `truncated` is `True` when the deadline
+                passed or the walk failed partway, leaving `matches` partial.
         """
-        # Strip any anchor from the pattern. Models often emit absolute-looking
-        # patterns like `/foo/**/*.py` or `E:/proj/**/*.tsx`; treat them all as
-        # relative-from-search-root.
-        if pattern.startswith(("/", "\\")):
-            pattern = pattern.lstrip("/\\")
-        elif len(pattern) >= 2 and pattern[1] == ":" and pattern[0].isalpha():  # noqa: PLR2004 — `2` = "<drive-letter>:" prefix length
-            # Windows drive-letter prefix: strip it AND any following sep.
-            pattern = pattern[2:].lstrip("/\\")
-
-        if self.virtual_mode and ".." in Path(pattern).parts:
-            msg = "Path traversal not allowed in glob pattern"
-            raise ValueError(msg)
-
-        search_path = self.cwd if path is None or path == "/" else self._resolve_path(path)
-        if not search_path.exists() or not search_path.is_dir():
-            return GlobResult(matches=[])
-
-        # Walk every entry and apply the pattern ourselves rather than calling
-        # `rglob(pattern)`: the latter only yields matches, so a sparse search over
-        # a huge tree traverses everything without ever checking the deadline.
-        matches_pattern = compile_recursive_glob(pattern)
-        deadline = time.monotonic() + DEFAULT_GLOB_TIMEOUT
         truncated = False
-
         results: list[FileInfo] = []
         try:
-            for matched_path in search_path.rglob("*"):
+            for relative_path in candidates:
                 if time.monotonic() > deadline:
                     logger.warning("Glob timed out after %ss with %d match(es); returning partial results", DEFAULT_GLOB_TIMEOUT, len(results))
                     truncated = True
                     break
-                try:
-                    rel_path = str(matched_path.relative_to(search_path))
-                except ValueError:
+                if not matches_pattern(relative_path):
                     continue
-                if not matches_pattern(rel_path):
-                    continue
+                matched_path = search_path / relative_path
                 try:
                     is_file = matched_path.is_file()
                 except (PermissionError, OSError):
@@ -1114,11 +1093,71 @@ class FilesystemBackend(BackendProtocol):
                     except OSError:
                         results.append({"path": virt, "is_dir": False})
         except OSError:
-            # `rglob` raised mid-iteration (entry unlinked during the walk, NFS
+            # The walk raised mid-iteration (entry unlinked during the walk, NFS
             # drop, permission flip). Keep whatever was collected and flag it as
             # incomplete rather than presenting a partial list as authoritative.
             logger.warning("Glob aborted partway with %d match(es)", len(results), exc_info=True)
             truncated = True
+        return results, truncated
+
+    def glob(self, pattern: str, path: str | None = "/") -> GlobResult:  # Complex virtual_mode logic
+        """Find files matching a glob pattern.
+
+        Args:
+            pattern: Glob pattern to match files against (e.g., `'*.py'`, `'**/*.txt'`).
+            path: Base directory to search from. `None` or `'/'` means the backend
+                root.
+
+        Returns:
+            `GlobResult` whose `matches` are `FileInfo` dicts for matching files,
+                sorted by path. `truncated` is `True` when the walk exceeded its
+                wall-clock budget and `matches` is therefore partial.
+
+        Raises:
+            ValueError: If the pattern attempts traversal in `virtual_mode`.
+        """
+        # Strip any anchor from the pattern. Models often emit absolute-looking
+        # patterns like `/foo/**/*.py` or `E:/proj/**/*.tsx`; treat them all as
+        # relative-from-search-root.
+        if pattern.startswith(("/", "\\")):
+            pattern = pattern.lstrip("/\\")
+        elif len(pattern) >= 2 and pattern[1] == ":" and pattern[0].isalpha():  # noqa: PLR2004 — `2` = "<drive-letter>:" prefix length
+            # Windows drive-letter prefix: strip it AND any following sep.
+            pattern = pattern[2:].lstrip("/\\")
+
+        if self.virtual_mode and ".." in Path(pattern).parts:
+            msg = "Path traversal not allowed in glob pattern"
+            raise ValueError(msg)
+
+        search_path = self.cwd if path is None or path == "/" else self._resolve_path(path)
+        if not search_path.exists() or not search_path.is_dir():
+            return GlobResult(matches=[])
+
+        # Walk the entries and apply the pattern ourselves rather than calling
+        # `rglob(pattern)`: the latter only yields matches, so a sparse search over
+        # a huge tree traverses everything without ever checking the deadline.
+        matches_pattern = compile_recursive_glob(pattern)
+        deadline = time.monotonic() + DEFAULT_GLOB_TIMEOUT
+
+        # A search aimed at a dependency or cache directory, by pattern or by
+        # path, is taken at its word and walks everything. Any other search
+        # looks at the project's own files: an unfiltered walk spends its whole
+        # budget inside `.venv` / `node_modules` and returns a partial list of
+        # dependency files instead of the source files that were asked for.
+        try:
+            relative_search_parts = search_path.relative_to(self.cwd).parts
+        except ValueError:
+            relative_search_parts = search_path.parts
+        if pattern_targets_skipped_dir(pattern) or names_skipped_dir(relative_search_parts):
+            results, truncated = self._collect_glob_matches(walk_files(search_path, skip_dirs=frozenset()), search_path, matches_pattern, deadline)
+        else:
+            candidates, from_git = project_files(search_path)
+            results, truncated = self._collect_glob_matches(candidates, search_path, matches_pattern, deadline)
+            if not results and from_git and not truncated:
+                # Nothing among the files git knows: the target may be ignored
+                # (build output, a generated file). Look again without git's
+                # ignore rules, still skipping dependency and cache directories.
+                results, truncated = self._collect_glob_matches(walk_files(search_path), search_path, matches_pattern, deadline)
 
         results.sort(key=lambda x: x.get("path", ""))
         return GlobResult(matches=results, truncated=truncated)
