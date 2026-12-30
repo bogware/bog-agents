@@ -170,6 +170,44 @@ class TestAgentFitsTheWindow:
             tool.name for tool in self._audit(tmp_path, None).tools
         }
 
+    def _tool_result_limits(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window: int | None
+    ) -> set[int | None]:
+        """The tool-result limit of every filesystem middleware in the built agent."""
+        from bog_agents import graph as graph_module
+        from bog_agents.middleware.filesystem import FilesystemMiddleware
+
+        seen: list[int | None] = []
+        original = graph_module._validate_middleware_ordering
+
+        def _spy(middleware_list: list[Any]) -> None:
+            seen.extend(
+                m._tool_token_limit_before_evict
+                for m in middleware_list
+                if isinstance(m, FilesystemMiddleware)
+            )
+            return original(middleware_list)
+
+        monkeypatch.setattr(graph_module, "_validate_middleware_ordering", _spy)
+        self._audit(tmp_path, window)
+        assert seen
+        return set(seen)
+
+    def test_a_small_window_lowers_the_tool_result_limit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._tool_result_limits(tmp_path, monkeypatch, 32_768) == {6_553}
+
+    def test_a_roomy_window_keeps_the_tool_result_limit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._tool_result_limits(tmp_path, monkeypatch, 200_000) == {20_000}
+
+    def test_an_unknown_window_keeps_the_tool_result_limit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._tool_result_limits(tmp_path, monkeypatch, None) == {20_000}
+
     def test_instruction_files_are_cut_to_the_window_budget(
         self, tmp_path: Path
     ) -> None:

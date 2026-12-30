@@ -95,8 +95,11 @@ def test_local_shell_backend_execute_output_truncation() -> None:
         result = backend.execute("seq 1 1000")
 
         assert result.truncated is True
-        assert "Output truncated" in result.output
-        assert len(result.output) <= 150  # Some buffer for truncation message
+        assert "omitted from the middle of the output" in result.output
+        # Both ends survive: the first lines and, more importantly, the last.
+        assert result.output.startswith("1\n")
+        assert result.output.rstrip().endswith("1000")
+        assert len(result.output) <= 200  # the 100-character cap plus the marker line
 
 
 def test_local_shell_backend_filesystem_operations() -> None:

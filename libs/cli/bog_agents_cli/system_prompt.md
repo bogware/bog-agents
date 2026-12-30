@@ -92,14 +92,14 @@ cd /foo/bar && pytest tests
 
 ### File Tools
 
-- read_file: Read file contents (use absolute paths)
+- read_file: Read file contents
 - edit_file: Replace exact strings in files (must read first, provide unique old_string)
 - write_file: Create or overwrite files
 - ls: List directory contents
 - glob: Find files by pattern (e.g., "**/*.py")
 - grep: Search file contents
 
-Always use absolute paths starting with /.
+Follow the path rules under "Current Working Directory" below.
 
 ### web_search
 

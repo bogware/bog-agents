@@ -115,7 +115,7 @@ def _section_header() -> str:
     Returns:
         Bash snippet that prints the header and sets `CWD` / `IN_GIT`.
     """
-    return r"""CWD="$(pwd)"
+    return r"""CWD="$(pwd -W 2>/dev/null || pwd)"
 echo "## Local Context"
 echo ""
 echo "**Current Directory**: \`${CWD}\`"

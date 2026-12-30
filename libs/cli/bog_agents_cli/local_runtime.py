@@ -40,6 +40,21 @@ before the first user message. `lean` costs roughly 8K.
 MEMORY_WINDOW_SHARE = 0.25
 """Largest share of a small window that injected instruction files may take."""
 
+TOOL_RESULT_WINDOW_SHARE = 0.2
+"""Largest share of the window a single tool result may take before it is saved to a file.
+
+One long command output or file listing must not be able to fill the window:
+a local runtime answers an over-long prompt by dropping its start, which is
+the system prompt.
+"""
+
+DEFAULT_TOOL_RESULT_TOKENS = 20_000
+"""The SDK's own tool-result limit (`FilesystemMiddleware(tool_token_limit_before_evict=...)`).
+
+A budget at or above it changes nothing, so none is set: windows of 100K
+tokens and more keep the default.
+"""
+
 MIN_USABLE_WINDOW = 16_384
 """Below this the lean harness and a memory budget leave under ~2K tokens to work in; say so loudly.
 
@@ -230,12 +245,17 @@ class FitPlan:
         harness_profile: Profile to build with (`lean` or the requested one).
         memory_token_budget: Cap on injected instruction files in tokens, or
             `None` for no cap beyond the per-file limit.
+        tool_result_token_budget: Size in tokens above which a tool result is
+            saved to a file and replaced by a preview
+            (`FeatureConfig(tool_result_token_limit=...)`), or `None` to keep
+            the SDK default.
         notes: Human-readable lines explaining each adjustment, for the log
             and the session banner.
     """
 
     harness_profile: str | None
     memory_token_budget: int | None = None
+    tool_result_token_budget: int | None = None
     notes: tuple[str, ...] = ()
 
     @property
@@ -282,10 +302,27 @@ def plan_fit(window: int | None, *, requested_profile: str | None = None) -> Fit
     Returns:
         The plan. With an unknown or roomy window it changes nothing.
     """
-    if window is None or window > LEAN_WINDOW_MAX:
+    if window is None:
         return FitPlan(harness_profile=requested_profile)
 
     notes: list[str] = []
+    tool_budget: int | None = int(window * TOOL_RESULT_WINDOW_SHARE)
+    if tool_budget is not None and tool_budget >= DEFAULT_TOOL_RESULT_TOKENS:
+        tool_budget = None
+    tool_note = (
+        f"Tool results over {tool_budget:,} tokens ({TOOL_RESULT_WINDOW_SHARE:.0%} of the window) "
+        "are saved to a file and shown as a preview."
+        if tool_budget is not None
+        else None
+    )
+
+    if window > LEAN_WINDOW_MAX:
+        return FitPlan(
+            harness_profile=requested_profile,
+            tool_result_token_budget=tool_budget,
+            notes=(tool_note,) if tool_note else (),
+        )
+
     profile = requested_profile
     if requested_profile is None:
         profile = LEAN_PROFILE
@@ -297,6 +334,8 @@ def plan_fit(window: int | None, *, requested_profile: str | None = None) -> Fit
     notes.append(
         f"Project instruction files are capped at {budget:,} tokens ({MEMORY_WINDOW_SHARE:.0%} of the window)."
     )
+    if tool_note:
+        notes.append(tool_note)
 
     if window < MIN_USABLE_WINDOW:
         notes.append(
@@ -304,5 +343,8 @@ def plan_fit(window: int | None, *, requested_profile: str | None = None) -> Fit
             f"Raise `num_ctx` to {MIN_USABLE_WINDOW:,} or more for agent work."
         )
     return FitPlan(
-        harness_profile=profile, memory_token_budget=budget, notes=tuple(notes)
+        harness_profile=profile,
+        memory_token_budget=budget,
+        tool_result_token_budget=tool_budget,
+        notes=tuple(notes),
     )

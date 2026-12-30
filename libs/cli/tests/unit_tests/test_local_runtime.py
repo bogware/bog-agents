@@ -192,8 +192,56 @@ class TestPlanFit:
         assert plan.adjusted is True
         assert any("lean" in note for note in plan.notes)
 
-    def test_the_window_just_above_the_threshold_is_left_alone(self) -> None:
-        assert plan_fit(LEAN_WINDOW_MAX + 1).adjusted is False
+    def test_the_window_just_above_the_threshold_keeps_the_full_harness(self) -> None:
+        plan = plan_fit(LEAN_WINDOW_MAX + 1)
+
+        assert plan.harness_profile is None
+        assert plan.memory_token_budget is None
+
+    @pytest.mark.parametrize(
+        ("window", "budget"),
+        [
+            (8_192, 1_638),
+            (16_384, 3_276),
+            (32_768, 6_553),
+            (65_536, 13_107),
+            (99_999, 19_999),
+        ],
+    )
+    def test_a_tool_result_may_take_a_fifth_of_the_window(
+        self, window: int, budget: int
+    ) -> None:
+        plan = plan_fit(window)
+
+        assert plan.tool_result_token_budget == budget
+        assert any(
+            f"{budget:,} tokens" in note and "saved to a file" in note
+            for note in plan.notes
+        )
+
+    @pytest.mark.parametrize("window", [100_000, 128_000, 200_000, 1_000_000])
+    def test_a_roomy_window_keeps_the_default_tool_result_limit(
+        self, window: int
+    ) -> None:
+        plan = plan_fit(window)
+
+        assert plan.tool_result_token_budget is None
+        assert plan.adjusted is False
+
+    def test_an_unknown_window_sets_no_tool_result_limit(self) -> None:
+        assert plan_fit(None).tool_result_token_budget is None
+
+    def test_the_default_matches_the_sdk(self) -> None:
+        import inspect
+
+        from bog_agents.middleware.filesystem import FilesystemMiddleware
+
+        from bog_agents_cli.local_runtime import DEFAULT_TOOL_RESULT_TOKENS
+
+        parameter = inspect.signature(FilesystemMiddleware.__init__).parameters[
+            "tool_token_limit_before_evict"
+        ]
+        assert parameter.default == DEFAULT_TOOL_RESULT_TOKENS
 
     def test_an_explicit_profile_is_never_overridden(self) -> None:
         plan = plan_fit(16_384, requested_profile="custom")

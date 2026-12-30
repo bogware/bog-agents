@@ -143,6 +143,35 @@ def _configured_fallbacks() -> list[str]:
         return []
 
 
+_LOCAL_MODEL_ATTEMPTS = 3
+"""Tries per model call on a local runtime (one call plus two retries)."""
+
+
+def _is_local_model(model: object) -> bool:
+    """Whether the session's model is served by a runtime on the user's own hardware.
+
+    Args:
+        model: The resolved chat model.
+
+    Returns:
+        `True` for Ollama and for any OpenAI-compatible local server.
+    """
+    if type(model).__name__ == "ChatOllama":
+        return True
+    provider = (settings.model_provider or "").strip().lower()
+    if provider == "ollama":
+        return True
+    try:
+        from bog_agents_cli.local_provider import is_openai_compatible
+
+        return is_openai_compatible(provider)
+    except Exception:
+        logger.debug(
+            "Could not tell whether %r is a local provider", provider, exc_info=True
+        )
+        return False
+
+
 def _model_label(model: object) -> str:
     """How a resolved chat model is named in failover notes."""
     for attr in ("model_name", "model", "model_id"):
@@ -880,6 +909,33 @@ def reset_agent(
     console.print(f"Location: {agent_dir}\n", style=COLORS["dim"])
 
 
+def _sandboxed_working_dir_section(cwd: Path) -> str:
+    """Path rules for a session whose file tools are confined to `cwd`.
+
+    The file tools address the working directory as `/`; the shell runs
+    inside it and knows nothing of that convention. Saying both, once, is
+    what keeps a model from mixing them up.
+
+    Args:
+        cwd: The real working directory.
+
+    Returns:
+        The prompt section, ending in a blank line.
+    """
+    example = cwd / "src" / "app.py"
+    return (
+        f"### Current Working Directory\n\n"
+        f"Your project is at `{cwd}`. The file tools see that directory as `/`.\n\n"
+        f"- File tools (`read_file`, `write_file`, `edit_file`, `ls`, `glob`, `grep`): "
+        f"give paths from the project root, starting with `/`. "
+        f"`{example}` is `/src/app.py`.\n"
+        f"- Shell commands run inside the project directory. Use relative paths "
+        f"there (`python src/app.py`): the shell has no `/src/app.py`.\n"
+        f"- The file tools refuse paths elsewhere on disk, apart from locations "
+        f"this prompt or a tool result gives you.\n\n"
+    )
+
+
 def get_system_prompt(
     assistant_id: str,
     sandbox_type: str | None = None,
@@ -887,6 +943,7 @@ def get_system_prompt(
     interactive: bool = True,
     cwd: str | Path | None = None,
     exclude_memory_paths: Iterable[str | Path] = (),
+    sandboxed_paths: bool = False,
 ) -> str:
     """Get the base system prompt for the agent.
 
@@ -906,6 +963,11 @@ def get_system_prompt(
         exclude_memory_paths: Memory files that `MemoryMiddleware` injects
             itself; they are left out of the block appended here so no file
             is sent twice.
+        sandboxed_paths: The local filesystem backend confines the file tools
+            to the working directory and addresses it as `/` (the default;
+            off under `BOG_AGENTS_FS_UNSANDBOXED`). The prompt then gives the
+            `/`-rooted path rules instead of asking for real absolute paths,
+            which that backend does not take.
 
     Returns:
         The system prompt string
@@ -1000,7 +1062,9 @@ def get_system_prompt(
                 resolved_cwd = Path()
         cwd = resolved_cwd
         working_dir_section = (
-            f"### Current Working Directory\n\n"
+            _sandboxed_working_dir_section(cwd)
+            if sandboxed_paths
+            else f"### Current Working Directory\n\n"
             f"The filesystem backend is currently operating in: `{cwd}`\n\n"
             f"### File System and Paths\n\n"
             f"**IMPORTANT - Path Handling:**\n"
@@ -1994,6 +2058,9 @@ def create_cli_agent(
             )
         )
 
+    # Whether the prompt should describe `/`-rooted paths (local sandboxed backend only).
+    sandboxed_paths = False
+
     # CONDITIONAL SETUP: Local vs Remote Sandbox
     if sandbox is None:
         # ========== LOCAL MODE ==========
@@ -2013,6 +2080,7 @@ def create_cli_agent(
         unsandboxed = os.environ.get(
             "BOG_AGENTS_FS_UNSANDBOXED", ""
         ).strip().lower() in ("1", "true", "yes")
+        sandboxed_paths = not unsandboxed
         if unsandboxed:
             logger.warning(
                 "BOG_AGENTS_FS_UNSANDBOXED is set — agent filesystem "
@@ -2200,6 +2268,7 @@ def create_cli_agent(
             # defanged); appending them here as well sent every AGENTS.md /
             # CLAUDE.md twice on each request.
             exclude_memory_paths=memory_sources,
+            sandboxed_paths=sandboxed_paths,
         )
 
     # Configure interrupt_on based on auto_approve setting
@@ -2510,6 +2579,22 @@ def create_cli_agent(
                 )
             )
 
+    # A local runtime fails in ways a second attempt fixes: the server is still
+    # loading the model, or the model wrote prose inside a tool call and the
+    # runtime answered HTTP 500 ("error parsing tool call") instead of a reply.
+    # Either used to end the turn with a traceback. Appended after failover, so
+    # it sits inside it: the same model is tried again before another is chosen.
+    if not model_is_bedrock and _is_local_model(model):
+        from bog_agents.middleware.provider_retry import ProviderRetryMiddleware
+
+        agent_middleware.append(
+            ProviderRetryMiddleware(
+                max_attempts=_LOCAL_MODEL_ATTEMPTS,
+                initial_delay_s=0.25,
+                max_delay_s=2.0,
+            )
+        )
+
     # Street sweeper (opt-in) — attach the per-cwd singleton instance, disabled
     # by default. `/sweep on` flips it live without a rebuild. Pointing it at the
     # live composite backend enables offload + the recall_swept tool. Wrapped so
@@ -2560,6 +2645,9 @@ def create_cli_agent(
             cache_diagnostics_dir=str(_cache_diagnostics_dir()),
             # ROADMAP #54: `--mini` selects the SDK's lean profile.
             harness_profile=harness_profile or None,
+            # A single tool result may take at most a fifth of a small window;
+            # None (roomy or unknown window) keeps the SDK default.
+            tool_result_token_limit=fit_plan.tool_result_token_budget,
             # `--mini` also hides every non-core tool schema behind the
             # `tool_search` / `select` metatools (allowlist mode).
             enable_deferred_tools=harness_profile == "lean",
