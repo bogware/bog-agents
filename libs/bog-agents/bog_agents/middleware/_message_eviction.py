@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, cast
 
 from langchain_core.messages import BaseMessage, ToolMessage
 
-from bog_agents.backends.utils import format_content_with_line_numbers, sanitize_tool_call_id
+from bog_agents.backends.utils import format_content_with_line_numbers, offload_file_name
 
 if TYPE_CHECKING:
     from langchain_core.messages.content import ContentBlock
@@ -133,11 +133,11 @@ def _offload_tool_message_content(
     backend: BackendProtocol,
     large_tool_results_prefix: str,
 ) -> ToolMessage | None:
-    """Write `content_str` to `{prefix}/{tool_call_id}` and return a clipped replacement.
+    """Write `content_str` to `{prefix}/{offload_file_name(tool_call_id)}` and return a clipped replacement.
 
     The replacement carries a head+tail preview and the offload path in
     `TOO_LARGE_TOOL_MSG` format so the agent can `read_file` the full content
-    by `tool_call_id`.
+    from that path.
 
     Args:
         message: The `ToolMessage` whose content is being offloaded.
@@ -149,7 +149,7 @@ def _offload_tool_message_content(
         The clipped replacement `ToolMessage`, or `None` if the backend write
             failed — the caller should keep the original message in that case.
     """
-    sanitized_id = sanitize_tool_call_id(message.tool_call_id) if message.tool_call_id else "unknown"
+    sanitized_id = offload_file_name(message.tool_call_id) if message.tool_call_id else "unknown"
     file_path = f"{large_tool_results_prefix.rstrip('/')}/{sanitized_id}"
     try:
         result = backend.write(file_path, content_str)
@@ -182,7 +182,7 @@ async def _aoffload_tool_message_content(
     Returns:
         The clipped replacement `ToolMessage`, or `None` if the backend write failed.
     """
-    sanitized_id = sanitize_tool_call_id(message.tool_call_id) if message.tool_call_id else "unknown"
+    sanitized_id = offload_file_name(message.tool_call_id) if message.tool_call_id else "unknown"
     file_path = f"{large_tool_results_prefix.rstrip('/')}/{sanitized_id}"
     try:
         result = await backend.awrite(file_path, content_str)
