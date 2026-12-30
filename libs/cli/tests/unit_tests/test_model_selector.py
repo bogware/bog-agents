@@ -12,6 +12,22 @@ from bog_agents_cli.model_config import ModelProfileEntry
 from bog_agents_cli.widgets.model_selector import ModelSelectorScreen
 
 
+def _catalogued_anthropic_model() -> str:
+    """Return an Anthropic model id that the installed provider data lists.
+
+    Providers retire ids from their catalogue (`claude-sonnet-4-5` disappeared
+    in langchain-anthropic 1.9), so tests that only need "some current model"
+    ask the catalogue instead of naming one.
+    """
+    from bog_agents_cli.model_config import get_available_models
+
+    return min(get_available_models()["anthropic"])
+
+
+_CURRENT_MODEL = _catalogued_anthropic_model()
+_CURRENT_SPEC = f"anthropic:{_CURRENT_MODEL}"
+
+
 class ModelSelectorTestApp(App):
     """Test app for ModelSelectorScreen."""
 
@@ -31,7 +47,7 @@ class ModelSelectorTestApp(App):
             self.dismissed = True
 
         screen = ModelSelectorScreen(
-            current_model="claude-sonnet-4-5",
+            current_model=_CURRENT_MODEL,
             current_provider="anthropic",
         )
         self.push_screen(screen, handle_result)
@@ -72,7 +88,7 @@ class AppWithEscapeBinding(App):
             self.dismissed = True
 
         screen = ModelSelectorScreen(
-            current_model="claude-sonnet-4-5",
+            current_model=_CURRENT_MODEL,
             current_provider="anthropic",
         )
         self.push_screen(screen, handle_result)
@@ -270,9 +286,9 @@ class TestModelSelectorCurrentModelPreselection:
             screen = app.screen
             assert isinstance(screen, ModelSelectorScreen)
 
-            # The test app sets current model to "anthropic:claude-sonnet-4-5"
+            # The test app sets the current model to `_CURRENT_SPEC`.
             # Find its index in the filtered models
-            current_spec = "anthropic:claude-sonnet-4-5"
+            current_spec = _CURRENT_SPEC
             expected_index = None
             for i, (model_spec, _) in enumerate(screen._filtered_models):
                 if model_spec == current_spec:
@@ -296,7 +312,7 @@ class TestModelSelectorCurrentModelPreselection:
             assert isinstance(screen, ModelSelectorScreen)
 
             # Find the current model's index
-            current_spec = "anthropic:claude-sonnet-4-5"
+            current_spec = _CURRENT_SPEC
             current_index = None
             for i, (model_spec, _) in enumerate(screen._filtered_models):
                 if model_spec == current_spec:
@@ -342,7 +358,7 @@ class TestModelSelectorFuzzyMatching:
             )
 
     async def test_fuzzy_subsequence_match(self) -> None:
-        """Subsequence queries like 'cs45' should match 'claude-sonnet-4-5'."""
+        """A subsequence query (first letter of each id segment) matches the model."""
         app = ModelSelectorTestApp()
         async with app.run_test() as pilot:
             app.show_selector()
@@ -351,13 +367,15 @@ class TestModelSelectorFuzzyMatching:
             screen = app.screen
             assert isinstance(screen, ModelSelectorScreen)
 
-            for char in "cs45":
+            # `claude-sonnet-4-5` -> `cs45`: one character per hyphen-separated segment.
+            query = "".join(part[0] for part in _CURRENT_MODEL.split("-"))
+            for char in query:
                 await pilot.press(char)
             await pilot.pause()
 
             specs = [spec for spec, _ in screen._filtered_models]
-            assert any("claude-sonnet-4-5" in s for s in specs), (
-                f"'cs45' should fuzzy-match claude-sonnet-4-5. Got: {specs}"
+            assert _CURRENT_SPEC in specs, (
+                f"{query!r} should fuzzy-match {_CURRENT_MODEL}. Got: {specs}"
             )
 
     async def test_fuzzy_across_hyphen(self) -> None:

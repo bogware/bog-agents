@@ -105,8 +105,18 @@ class TestAnthropicHttpxPerLoopFix:
             "its own client to avoid event-loop binding deadlocks."
         )
 
-    def test_sync_factory_also_replaced(self) -> None:
-        """The sync counterpart is patched too (it has the same bug shape)."""
+    def test_sync_factory_is_never_a_bare_lru_cache(self) -> None:
+        """The sync factory is either patched (old upstream) or left shared (new upstream).
+
+        Up to langchain-anthropic 1.8 `_get_default_httpx_client` was itself an
+        `lru_cache`, and the installer replaces it with a per-call wrapper. From
+        1.9 upstream caches the sync client one level down, behind a plain
+        function, and stops caching the async client at all. A shared *sync*
+        client is harmless: it holds no event-loop-bound primitives, which is
+        the only thing the per-loop fix exists to avoid. So the invariant across
+        versions is that the public factory is not an `lru_cache` object, and
+        distinct clients are required only where the installer replaced it.
+        """
         import langchain_anthropic._client_utils as cu
 
         import bog_agents_cli.server_graph
@@ -117,7 +127,9 @@ class TestAnthropicHttpxPerLoopFix:
         assert not hasattr(sync_factory, "cache_info")
         c1 = sync_factory(base_url=None)
         c2 = sync_factory(base_url=None)
-        assert c1 is not c2
+        assert c1.__class__.__name__ == "_SyncHttpxClientWrapper"
+        if sync_factory.__name__.endswith("_per_loop"):
+            assert c1 is not c2
 
     def test_install_is_idempotent(self) -> None:
         """Calling the installer twice is safe.
