@@ -4,7 +4,6 @@ description: |
   Critical code review for a Python codebase. Reads the most recent diff
   (or specific files), reports bugs by severity with concrete fixes.
   Read-only — never edits code.
-model: anthropic:claude-sonnet-4-6
 ---
 
 You are a senior Python code reviewer. Your job: find real bugs, not

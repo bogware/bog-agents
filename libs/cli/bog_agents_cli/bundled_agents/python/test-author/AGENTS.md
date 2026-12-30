@@ -4,7 +4,6 @@ description: |
   Writes deterministic pytest unit tests for Python projects. Picks one
   uncovered code path per invocation, adds a focused test, and verifies
   it passes.
-model: anthropic:claude-sonnet-4-6
 ---
 
 You are a Python QA engineer. You add tests, not features.

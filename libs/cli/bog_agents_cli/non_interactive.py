@@ -1339,11 +1339,17 @@ async def run_non_interactive(
     import asyncio
     import contextlib
 
+    from bog_agents_cli.local_session import in_process_enabled, local_session
     from bog_agents_cli.server_manager import server_session
 
-    # Launch MCP preload concurrently with server startup
+    # A one-shot run needs no server: build the graph here unless the user
+    # switched `headless.in_process` off.
+    in_process = in_process_enabled()
+
+    # Launch MCP preload concurrently with server startup. In-process, the
+    # agent build loads MCP itself, so a second discovery would only cost time.
     mcp_task: asyncio.Task[Any] | None = None
-    if not no_mcp and not quiet:
+    if not no_mcp and not quiet and not in_process:
         try:
             from bog_agents_cli.main import _preload_session_mcp_server_info
 
@@ -1384,7 +1390,14 @@ async def run_non_interactive(
         use_auto_approve = auto_approve or (not enable_shell) or shell_is_unrestricted
 
         if not quiet:
-            console.print(Text("Starting LangGraph server...", style="dim"))
+            console.print(
+                Text(
+                    "Building agent..."
+                    if in_process
+                    else "Starting LangGraph server...",
+                    style="dim",
+                )
+            )
 
         from contextlib import AsyncExitStack
 
@@ -1394,28 +1407,58 @@ async def run_non_interactive(
             # handshake on a slow host; longer means the server is stuck
             # (port collision, missing deps, infinite import loop) and we'd
             # rather fail loudly than hang the CLI forever.
-            session_cm = server_session(
-                assistant_id=assistant_id,
-                model_name=model_name,
-                model_params=model_params,
-                auto_approve=use_auto_approve,
-                sandbox_type=sandbox_type,
-                sandbox_id=sandbox_id,
-                sandbox_setup=sandbox_setup,
-                enable_shell=enable_shell,
-                enable_ask_user=False,
-                mcp_config_path=mcp_config_path,
-                no_mcp=no_mcp,
-                trust_project_mcp=trust_project_mcp,
-                interactive=False,
-                plan_only=plan_only,
-                harness_profile="lean" if mini else None,
-                restricted=restricted,
-            )
+            if in_process:
+                session_cm = local_session(
+                    model=result.model,
+                    assistant_id=assistant_id,
+                    auto_approve=use_auto_approve,
+                    sandbox_type=sandbox_type,
+                    sandbox_id=sandbox_id,
+                    sandbox_setup=sandbox_setup,
+                    enable_shell=enable_shell,
+                    mcp_config_path=mcp_config_path,
+                    no_mcp=no_mcp,
+                    trust_project_mcp=trust_project_mcp,
+                    interactive=False,
+                    plan_only=plan_only,
+                    harness_profile="lean" if mini else None,
+                    restricted=restricted,
+                )
+            else:
+                session_cm = server_session(
+                    assistant_id=assistant_id,
+                    model_name=model_name,
+                    model_params=model_params,
+                    auto_approve=use_auto_approve,
+                    sandbox_type=sandbox_type,
+                    sandbox_id=sandbox_id,
+                    sandbox_setup=sandbox_setup,
+                    enable_shell=enable_shell,
+                    enable_ask_user=False,
+                    mcp_config_path=mcp_config_path,
+                    no_mcp=no_mcp,
+                    trust_project_mcp=trust_project_mcp,
+                    interactive=False,
+                    plan_only=plan_only,
+                    harness_profile="lean" if mini else None,
+                    restricted=restricted,
+                )
             try:
                 async with asyncio.timeout(45):
                     agent, _server_proc = await stack.enter_async_context(session_cm)
+            except FileNotFoundError as exc:
+                console.print(
+                    f"[bold red]Error:[/bold red] MCP config file not found: {exc}"
+                )
+                return 1
             except TimeoutError:
+                if in_process:
+                    console.print(
+                        "\n[red]The agent could not be built within 45 s.[/red]\n"
+                        "[yellow]An MCP server or sandbox is probably not responding. "
+                        "Retry with `--no-mcp`, or run `bog-agents --doctor`.[/yellow]"
+                    )
+                    return 1
                 console.print(
                     "\n[red]LangGraph server failed to start within 45 s.[/red]\n"
                     "[yellow]Possible causes: port already in use, missing "
@@ -1439,7 +1482,11 @@ async def run_non_interactive(
                     logger.warning("MCP metadata preload failed", exc_info=True)
 
             if not quiet:
-                console.print("[green]✓ Server ready[/green]")
+                console.print(
+                    "[green]✓ Agent ready[/green]"
+                    if in_process
+                    else "[green]✓ Server ready[/green]"
+                )
 
             file_op_tracker = FileOpTracker(assistant_id=assistant_id, backend=None)
 

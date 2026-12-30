@@ -429,3 +429,26 @@ class TestListSubagents:
 
         assert len(result) == 1
         assert result[0]["model"] == "anthropic:claude-haiku-4-5-20251001"
+
+
+def test_bundled_subagents_do_not_pin_a_provider() -> None:
+    """A bundled subagent inherits the session's model.
+
+    A pinned `model:` sends delegated work to that provider whatever the user
+    is running (a local Ollama session calling a paid API), and makes every
+    agent build construct that provider's client.
+    """
+    from pathlib import Path as _Path
+
+    import bog_agents_cli
+
+    bundled_root = _Path(bog_agents_cli.__file__).parent / "bundled_agents"
+    definitions = sorted(bundled_root.glob("*/*/AGENTS.md"))
+
+    assert definitions, "no bundled subagents found"
+    pinned = []
+    for definition in definitions:
+        head = definition.read_text(encoding="utf-8").split("\n---", 1)[0]
+        if any(line.startswith("model:") for line in head.splitlines()):
+            pinned.append(str(definition.relative_to(bundled_root)))
+    assert not pinned, f"bundled subagents pin a model: {pinned}"

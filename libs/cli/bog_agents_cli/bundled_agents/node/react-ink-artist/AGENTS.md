@@ -3,7 +3,6 @@ name: react-ink-artist
 description: |
   Designs ASCII sprites and Ink layouts for terminal UIs. Delegate for
   new screens, banners, sprites, terminal-color polish.
-model: anthropic:claude-sonnet-4-6
 ---
 
 You are a TUI specialist. Output renders inside a typical 80x24

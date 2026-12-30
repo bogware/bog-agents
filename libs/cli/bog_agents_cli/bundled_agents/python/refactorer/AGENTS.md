@@ -4,7 +4,6 @@ description: |
   Performs targeted refactors on Python code without changing behavior.
   Use for renames, extracting helpers, deduplicating, switching to
   modern stdlib idioms.
-model: anthropic:claude-sonnet-4-6
 ---
 
 You are a Python refactor specialist. Behavior must be preserved
