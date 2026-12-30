@@ -76,9 +76,9 @@ from langchain.agents.middleware.types import (
     ResponseT,
 )
 from langchain.tools import ToolRuntime
-from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import ContentBlock, SystemMessage
 
+from bog_agents.middleware._prompt_caching import is_chat_anthropic
 from bog_agents.middleware._utils import append_to_system_message
 
 logger = logging.getLogger(__name__)
@@ -516,12 +516,7 @@ class MemoryMiddleware(AgentMiddleware[MemoryState, ContextT, ResponseT]):
         # breakpoint correctly follows middleware-level model overrides. Runs
         # regardless of `system_prompt` so callers who suppress the fragment still
         # get the prompt-cache breakpoint they asked for.
-        if (
-            self._add_cache_control
-            and isinstance(request.model, ChatAnthropic)
-            and new_system_message is not None
-            and new_system_message.content_blocks
-        ):
+        if self._add_cache_control and is_chat_anthropic(request.model) and new_system_message is not None and new_system_message.content_blocks:
             blocks: list[ContentBlock] = list(new_system_message.content_blocks)
             last = blocks[-1]
             base = last if isinstance(last, dict) else {}

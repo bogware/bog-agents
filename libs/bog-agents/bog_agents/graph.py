@@ -9,14 +9,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Required, TypedDict, cast
 
 if TYPE_CHECKING:
+    from langchain_anthropic import ChatAnthropic
+
     from bog_agents.cost_ledger import CostLedger
 
 from langchain.agents import AgentState, create_agent as _langchain_create_agent
 from langchain.agents.middleware import HumanInTheLoopMiddleware, InterruptOnConfig, TodoListMiddleware
 from langchain.agents.middleware.types import AgentMiddleware
 from langchain.agents.structured_output import ResponseFormat
-from langchain_anthropic import ChatAnthropic
-from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AnyMessage, SystemMessage
 from langchain_core.tools import BaseTool
@@ -39,6 +39,10 @@ from bog_agents._version import __version__
 from bog_agents.backends import StateBackend
 from bog_agents.backends.protocol import BackendFactory, BackendProtocol
 from bog_agents.feature_config import FeatureConfig
+from bog_agents.middleware._prompt_caching import (
+    AnthropicPromptCachingMiddleware,
+    is_prompt_caching_middleware,
+)
 from bog_agents.middleware._tool_exclusion import _ToolExclusionMiddleware
 from bog_agents.middleware.async_subagents import AsyncSubAgent, AsyncSubAgentMiddleware
 from bog_agents.middleware.filesystem import FilesystemMiddleware
@@ -409,7 +413,7 @@ than confident-sounding hallucinations.
 """
 
 
-def get_default_model() -> ChatAnthropic:
+def get_default_model() -> "ChatAnthropic":
     """Get the default model for bog-agents agents.
 
     Routes through `resolve_model` so the long-running read timeout from
@@ -420,7 +424,7 @@ def get_default_model() -> ChatAnthropic:
     Returns:
         `ChatAnthropic` instance configured with Claude Sonnet 4.6.
     """
-    return cast(ChatAnthropic, resolve_model("anthropic:claude-sonnet-4-6"))
+    return cast("ChatAnthropic", resolve_model("anthropic:claude-sonnet-4-6"))
 
 
 def _dedup_middleware_by_name(middleware_list: list[AgentMiddleware]) -> list[AgentMiddleware]:
@@ -1038,7 +1042,7 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
     user_middleware = list(middleware) if middleware else []
     user_supplied_skills = any(isinstance(m, SkillsMiddleware) for m in user_middleware)
     user_supplied_memory = any(isinstance(m, MemoryMiddleware) for m in user_middleware)
-    user_supplied_prompt_caching = any(isinstance(m, AnthropicPromptCachingMiddleware) for m in user_middleware)
+    user_supplied_prompt_caching = any(is_prompt_caching_middleware(m) for m in user_middleware)
 
     # Build main agent middleware stack
     agents_middleware: list[AgentMiddleware[Any, Any, Any]] = [
