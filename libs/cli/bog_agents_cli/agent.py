@@ -2178,6 +2178,15 @@ def create_cli_agent(
         # Note: Shell middleware not used in sandbox mode
         # File operations and execute tool are provided by the sandbox backend
 
+    # Checks that may refuse the end of a turn. One `StopGateMiddleware` carries
+    # them all: langchain rejects two middleware of the same class.
+    stop_checks: list[Any] = []
+    if _is_local_model(model):
+        # Small local models regularly end a turn on an empty message.
+        from bog_agents.middleware.stop_gate import empty_reply_stop_check
+
+        stop_checks.append(empty_reply_stop_check)
+
     # Local context middleware (git info, directory tree, etc.)
     # Uses backend.execute() so it works in both local shell and remote sandbox modes.
     # Only enabled when the backend supports shell execution.
@@ -2191,18 +2200,18 @@ def create_cli_agent(
         # may end a turn (e.g. "uv run pytest -q; uv run ruff check .").
         stop_checks_raw = os.environ.get("BOG_AGENTS_STOP_GATE_CHECKS", "").strip()
         if stop_checks_raw:
-            from bog_agents.middleware.stop_gate import (
-                StopGateMiddleware,
-                command_stop_check,
+            from bog_agents.middleware.stop_gate import command_stop_check
+
+            stop_checks.extend(
+                command_stop_check(backend, cmd.strip())
+                for cmd in stop_checks_raw.split(";")
+                if cmd.strip()
             )
 
-            commands = [c.strip() for c in stop_checks_raw.split(";") if c.strip()]
-            if commands:
-                agent_middleware.append(
-                    StopGateMiddleware(
-                        [command_stop_check(backend, cmd) for cmd in commands]
-                    )
-                )
+    if stop_checks:
+        from bog_agents.middleware.stop_gate import StopGateMiddleware
+
+        agent_middleware.append(StopGateMiddleware(stop_checks))
 
     # PreToolUse hook enforcement (hook-bus completion): a decision hook can
     # deny a tool call. Loads ingested Claude/Cursor hook files + bog hooks.json

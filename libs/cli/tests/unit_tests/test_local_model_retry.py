@@ -115,3 +115,54 @@ class TestLocalModelRetry:
         with pytest.raises(ResponseError):
             await middleware.awrap_model_call(object(), _model)  # type: ignore[arg-type]
         assert len(calls) == 1
+
+
+def _stop_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The checks carried by the built agent's stop gate (empty when there is none)."""
+    from bog_agents import graph as graph_module
+    from bog_agents.middleware.stop_gate import StopGateMiddleware
+
+    gates: list[Any] = []
+    original = graph_module._validate_middleware_ordering
+
+    def _spy(middleware_list: list[Any]) -> None:
+        gates.extend(m for m in middleware_list if isinstance(m, StopGateMiddleware))
+        return original(middleware_list)
+
+    monkeypatch.setattr(graph_module, "_validate_middleware_ordering", _spy)
+    _build(tmp_path)
+    assert len(gates) <= 1
+    return list(gates[0]._checks) if gates else []
+
+
+class TestEmptyReplyGate:
+    def test_a_local_model_is_asked_again_after_an_empty_reply(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from bog_agents.middleware.stop_gate import empty_reply_stop_check
+
+        monkeypatch.setattr(agent_module.settings, "model_provider", "ollama")
+        monkeypatch.delenv("BOG_AGENTS_STOP_GATE_CHECKS", raising=False)
+
+        assert _stop_checks(tmp_path, monkeypatch) == [empty_reply_stop_check]
+
+    def test_a_hosted_model_gets_no_gate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(agent_module.settings, "model_provider", "anthropic")
+        monkeypatch.delenv("BOG_AGENTS_STOP_GATE_CHECKS", raising=False)
+
+        assert _stop_checks(tmp_path, monkeypatch) == []
+
+    def test_configured_command_checks_share_the_one_gate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from bog_agents.middleware.stop_gate import empty_reply_stop_check
+
+        monkeypatch.setattr(agent_module.settings, "model_provider", "ollama")
+        monkeypatch.setenv("BOG_AGENTS_STOP_GATE_CHECKS", "true; echo ok")
+
+        checks = _stop_checks(tmp_path, monkeypatch)
+
+        assert checks[0] is empty_reply_stop_check
+        assert len(checks) == 3
