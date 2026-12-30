@@ -346,6 +346,11 @@ def _build_server_env() -> dict[str, str]:
     # run at a time in interactive CLI usage. Correctness > theoretical
     # concurrency we don't actually exploit.
     env["BG_JOB_ISOLATED_LOOPS"] = "false"
+    # `langgraph dev` asks PyPI for a newer `langgraph-api` on every start
+    # and prints an upgrade hint. The CLI pins that package, the hint is not
+    # the user's to act on, and a session start should not make a network
+    # call nobody asked for.
+    env.setdefault("LANGGRAPH_NO_VERSION_CHECK", "true")
     for key in (
         "LANGGRAPH_AUTH",
         "LANGGRAPH_CLOUD_LICENSE_KEY",
