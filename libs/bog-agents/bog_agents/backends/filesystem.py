@@ -228,6 +228,45 @@ class FilesystemBackend(BackendProtocol):
                 pass
             raise
 
+    def _virtual_path_for_real(self, key: str) -> str:
+        """Map a real absolute path inside the root onto its virtual path.
+
+        In `virtual_mode` the root is `/`, but real absolute paths reach the
+        tools all the time: a traceback or compiler error prints them, and a
+        model told its project lives at `/home/me/proj` passes
+        `/home/me/proj/src/app.py`. Read as a virtual path that is
+        `<root>/home/me/proj/src/app.py`: a read that finds nothing, or a write
+        that creates a stray directory tree inside the project. A path that
+        lies under the real root means the file it names.
+
+        One case is ambiguous: a root such as `/app` holding a directory `app`,
+        where `/app/x.py` is a valid virtual path. When the path's first
+        component exists inside the root it is left alone, which keeps every
+        path that already worked working.
+
+        Args:
+            key: The path as the caller gave it.
+
+        Returns:
+            The virtual path for a real path under the root, otherwise `key` unchanged.
+        """
+        try:
+            candidate = Path(key)
+            if not candidate.is_absolute():
+                return key
+            try:
+                relative = candidate.relative_to(self.cwd)
+            except ValueError:
+                # The caller may have the root through a symlink (`/tmp` on macOS).
+                relative = candidate.resolve().relative_to(self.cwd.resolve())
+        except (ValueError, OSError):
+            return key
+        if not candidate.drive:
+            first = next((part for part in candidate.parts if part not in ("/", "\\")), None)
+            if first is not None and (self.cwd / first).exists():
+                return key
+        return "/" + relative.as_posix() if relative.parts else "/"
+
     def _resolve_path(self, key: str) -> Path:
         r"""Resolve a file path with security checks.
 
@@ -257,6 +296,7 @@ class FilesystemBackend(BackendProtocol):
                 resolved path escapes the root directory.
         """
         if self.virtual_mode:
+            key = self._virtual_path_for_real(key)
             vpath = key if key.startswith("/") else "/" + key
             # P1-2: split on path separators so a legitimate filename
             # containing ``..`` (e.g. "version..backup") doesn't trip the
