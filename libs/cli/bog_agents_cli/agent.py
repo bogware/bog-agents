@@ -1612,6 +1612,16 @@ def create_cli_agent(
 
         model = _create_model(model).model
 
+    # Fit the harness to the model's context window. A small window (most
+    # local models: 8K-32K as served) gets the lean profile and a budget for
+    # injected instruction files, instead of a prompt the runtime truncates.
+    from bog_agents_cli.local_runtime import model_window, plan_fit
+
+    fit_plan = plan_fit(model_window(model), requested_profile=harness_profile)
+    harness_profile = fit_plan.harness_profile
+    for note in fit_plan.notes:
+        logger.info("Context fit: %s", note)
+
     tools = list(tools or [])
     # ROADMAP #48: the trust profile (`--restricted`, or the CLI profile's
     # `custom_settings.trust`) decides which tool families exist at all and
@@ -1858,6 +1868,17 @@ def create_cli_agent(
             # AGENTS.md (closest to the user's actual cwd) is loaded last
             # and gets the most attention from the model.
             hierarchical_paths = project_context.hierarchical_agent_md_paths()
+        elif effective_cwd is not None:
+            # An explicit `cwd` names the project. `settings.project_root` is
+            # wherever the process started, which may be a different
+            # repository whose instructions do not belong in this agent.
+            from bog_agents_cli.project_utils import (
+                find_project_agent_md,
+                find_project_root,
+            )
+
+            cwd_root = find_project_root(effective_cwd)
+            hierarchical_paths = find_project_agent_md(cwd_root) if cwd_root else []
         else:
             hierarchical_paths = list(settings.get_project_agent_md_path())
         memory_sources.extend(str(p) for p in hierarchical_paths)
@@ -1868,6 +1889,13 @@ def create_cli_agent(
                 # spanning multiple roots (user home + project), not agent-supplied input.
                 backend=FilesystemBackend(virtual_mode=False),
                 sources=memory_sources,
+                # Passed only when a budget applies, so a roomy-window session
+                # still runs against an SDK that predates the parameter.
+                **(
+                    {"max_total_chars": fit_plan.memory_char_budget}
+                    if fit_plan.memory_char_budget is not None
+                    else {}
+                ),
             )
         )
         # A `memory_search` tool over the same memory files (Tier-2 #8): lets the

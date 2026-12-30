@@ -1293,6 +1293,15 @@ async def run_non_interactive(
         return 1
 
     result.apply_to_settings()
+    if not quiet:
+        # Say so when the harness shrinks itself to fit a small context window.
+        from bog_agents_cli.local_runtime import plan_fit
+
+        fit_plan = plan_fit(
+            result.context_limit, requested_profile="lean" if mini else None
+        )
+        for note in fit_plan.notes:
+            console.print(Text(note, style="dim"))
     # If the caller passed -r THREAD_ID, resume that thread so its history
     # is loaded into the LangGraph checkpointer; otherwise allocate fresh.
     thread_id = resume_thread_id or generate_thread_id()

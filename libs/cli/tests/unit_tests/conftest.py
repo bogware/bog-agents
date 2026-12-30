@@ -25,6 +25,12 @@ def _mock_ollama_http() -> Iterator[None]:
             "bog_agents_cli.doctor._get_ollama_version",
             return_value=None,
         ),
+        # `create_model` asks Ollama what window it serves; a developer's
+        # running daemon must not change what a unit test sees.
+        patch(
+            "bog_agents_cli.local_runtime.fetch_ollama_show",
+            return_value=None,
+        ),
     ):
         yield
 
