@@ -132,3 +132,69 @@ class TestTypeChecks:
         assert is_prompt_caching_middleware(AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore")) is True
         assert is_prompt_caching_middleware(_Subclass(unsupported_model_behavior="ignore")) is True
         assert is_prompt_caching_middleware(object()) is False
+
+
+class TestEquivalenceOnAnAnthropicRequest:
+    """On a real `ChatAnthropic` request the stand-in must do exactly what upstream does."""
+
+    @staticmethod
+    def _request() -> Any:
+        from langchain.agents.middleware.types import ModelRequest
+        from langchain_anthropic import ChatAnthropic
+        from langchain_core.messages import HumanMessage, SystemMessage
+
+        model = ChatAnthropic(model_name="claude-sonnet-4-6", api_key="test-key", timeout=5, stop=None)  # type: ignore[arg-type]
+        return ModelRequest(
+            model=model,
+            messages=[HumanMessage(content="first"), HumanMessage(content="second")],
+            system_message=SystemMessage(content="You are a careful assistant."),
+            tools=[],
+            state={"messages": []},  # type: ignore[arg-type]
+            runtime=None,  # type: ignore[arg-type]
+        )
+
+    @staticmethod
+    def _snapshot(request: Any) -> dict[str, Any]:
+        system = request.system_message
+        return {
+            "model_settings": dict(request.model_settings),
+            "system": getattr(system, "content", None),
+            "messages": [message.content for message in request.messages],
+        }
+
+    def test_sync_requests_match_upstream(self) -> None:
+        from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware as Upstream
+
+        seen: dict[str, dict[str, Any]] = {}
+
+        def _capture(label: str) -> Any:
+            def _handler(request: Any) -> str:
+                seen[label] = self._snapshot(request)
+                return label
+
+            return _handler
+
+        Upstream(unsupported_model_behavior="ignore", ttl="1h").wrap_model_call(self._request(), _capture("upstream"))
+        AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore", ttl="1h").wrap_model_call(self._request(), _capture("standin"))
+
+        assert seen["standin"] == seen["upstream"]
+        # Guard against a vacuous comparison: upstream really did mark the request.
+        assert "cache_control" in str(seen["upstream"])
+
+    async def test_async_requests_match_upstream(self) -> None:
+        from langchain_anthropic.middleware import AnthropicPromptCachingMiddleware as Upstream
+
+        seen: dict[str, dict[str, Any]] = {}
+
+        def _capture(label: str) -> Any:
+            async def _handler(request: Any) -> str:
+                seen[label] = self._snapshot(request)
+                return label
+
+            return _handler
+
+        await Upstream(unsupported_model_behavior="ignore").awrap_model_call(self._request(), _capture("upstream"))
+        await AnthropicPromptCachingMiddleware(unsupported_model_behavior="ignore").awrap_model_call(self._request(), _capture("standin"))
+
+        assert seen["standin"] == seen["upstream"]
+        assert "cache_control" in str(seen["upstream"])
