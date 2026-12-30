@@ -315,12 +315,21 @@ def _lookup_provider_profile_window(model_name_lower: str, provider_hint: str | 
             continue
         profile = profiles.get(model_name_lower)
         if profile is None:
-            # Try partial match for versioned ids like
-            # ``claude-sonnet-4-6-20250219``.
+            # Versioned ids such as `claude-sonnet-4-6-20250219` resolve to the
+            # longest catalogued name they extend at a separator. The reverse
+            # direction (a catalogued name that merely starts with the query) is
+            # deliberately not matched here: it resolved `gpt-4` (8K) to
+            # `gpt-4.1` (1M) once the provider data dropped the legacy id.
+            best_len = 0
             for known_name, prof in profiles.items():
-                if model_name_lower.startswith(known_name.lower()) or known_name.lower().startswith(model_name_lower):
+                known_lower = known_name.lower()
+                if len(known_lower) <= best_len or not model_name_lower.startswith(known_lower):
+                    continue
+                suffix = model_name_lower[len(known_lower) :]
+                # An empty suffix is a case-only difference from the catalogued id.
+                if not suffix or suffix[0] in "-:@":
                     profile = prof
-                    break
+                    best_len = len(known_lower)
         if not isinstance(profile, dict):
             continue
         window = profile.get("max_input_tokens")
