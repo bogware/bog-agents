@@ -3,6 +3,7 @@
 import io
 import sys
 from collections.abc import AsyncIterator
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -286,6 +287,76 @@ class TestSandboxTypeForwarding:
 
         _, kwargs = mock_start_server.call_args
         assert kwargs["sandbox_type"] == "modal"
+
+
+class TestHarnessAndTrustFlagForwarding:
+    """`--mini` and `--restricted` must reach the server in headless mode.
+
+    Both flags were wired only into the interactive path, so `-p` / `-n`
+    accepted them and then ran the full harness with no restriction.
+    """
+
+    @staticmethod
+    async def _run(**run_kwargs: Any) -> dict[str, Any]:
+        mock_agent = MagicMock()
+        mock_agent.astream = MagicMock(return_value=_async_iter([]))
+
+        with (
+            patch(
+                "bog_agents_cli.non_interactive.create_model",
+                return_value=ModelResult(
+                    model=MagicMock(),
+                    model_name="test-model",
+                    provider="test",
+                ),
+            ),
+            patch(
+                "bog_agents_cli.non_interactive.generate_thread_id",
+                return_value="test-thread",
+            ),
+            patch("bog_agents_cli.non_interactive.settings") as mock_settings,
+            patch(
+                "bog_agents_cli.non_interactive.build_langsmith_thread_url",
+                return_value=None,
+            ),
+            patch(
+                "bog_agents_cli.server_manager.start_server_and_get_agent",
+                new_callable=AsyncMock,
+                return_value=(mock_agent, MagicMock(), None),
+            ) as mock_start_server,
+        ):
+            mock_settings.shell_allow_list = None
+            mock_settings.has_tavily = False
+            mock_settings.model_name = None
+
+            await run_non_interactive(message="test task", **run_kwargs)
+
+        _, kwargs = mock_start_server.call_args
+        return kwargs
+
+    async def test_defaults_request_the_full_unrestricted_harness(self) -> None:
+        kwargs = await self._run()
+
+        assert kwargs["harness_profile"] is None
+        assert kwargs["restricted"] is False
+
+    async def test_mini_selects_the_lean_profile(self) -> None:
+        kwargs = await self._run(mini=True)
+
+        assert kwargs["harness_profile"] == "lean"
+
+    async def test_restricted_is_forwarded(self) -> None:
+        kwargs = await self._run(restricted=True)
+
+        assert kwargs["restricted"] is True
+
+    async def test_restricted_overrides_auto_approve(self) -> None:
+        """`--restricted --auto-approve` must not hand the agent a shell."""
+        unrestricted = await self._run(auto_approve=True)
+        restricted = await self._run(auto_approve=True, restricted=True)
+
+        assert unrestricted["enable_shell"] is True
+        assert restricted["enable_shell"] is False
 
 
 class TestQuietMode:
