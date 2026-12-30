@@ -111,6 +111,9 @@ FS_UNSANDBOXED = "BOG_AGENTS_FS_UNSANDBOXED"
 """Allow the agent filesystem tools to operate outside the sandboxed root when
 truthy. Loosens a safety boundary; intended for trusted local use."""
 
+HEADLESS_IN_PROCESS = "BOG_AGENTS_HEADLESS_IN_PROCESS"
+"""`0` sends headless runs (`-p` / `-n`) through the server subprocess instead of building the graph in-process."""
+
 HOME = "BOG_AGENTS_HOME"
 """Override the base `~/.bog-agents` home directory (config, vault, state).
 

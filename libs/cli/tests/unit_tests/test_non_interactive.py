@@ -25,6 +25,17 @@ from bog_agents_cli.non_interactive import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _server_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin these tests to the server path, which is what they mock.
+
+    Headless runs build the graph in-process by default; that path is covered
+    end to end in `test_local_session.py`. The stream loop tested here is
+    shared by both.
+    """
+    monkeypatch.setenv("BOG_AGENTS_HEADLESS_IN_PROCESS", "0")
+
+
 @pytest.fixture
 def console() -> Console:
     """Console that captures output."""

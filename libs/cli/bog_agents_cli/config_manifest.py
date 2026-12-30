@@ -551,6 +551,15 @@ _STATIC_OPTIONS: tuple[ConfigOption, ...] = (
         toml_keys=("tools", "advisor_max_questions"),
     ),
     ConfigOption(
+        key="headless.in_process",
+        group="Tools",
+        summary="Run headless turns (`-p` / `-n`) by building the agent graph in the CLI process. Turn off to go back through the `langgraph dev` server subprocess the TUI uses (about ten seconds slower per run).",
+        kind=OptionKind.BOOL,
+        default=True,
+        env_var=_env_vars.HEADLESS_IN_PROCESS,
+        toml_keys=("headless", "in_process"),
+    ),
+    ConfigOption(
         key="tools.groups",
         group="Tools",
         summary="Comma-separated opt-in tool groups to attach beyond the core coding tools (worktree, context, branches, images, browser, pr, testing, enterprise, models, codeintel, plugins, notifications; `all` for every group). Each group's schemas are sent on every request; see `/tools`.",
