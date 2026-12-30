@@ -1,4 +1,5 @@
 import base64
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -1265,3 +1266,26 @@ def test_write_overwrite_does_not_follow_symlink(tmp_path: Path) -> None:
 
     assert result.error is not None
     assert target.read_text(encoding="utf-8") == "secret"
+
+
+def test_write_refuses_symlinked_leaf_without_o_nofollow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The symlink refusal must not depend on `os.O_NOFOLLOW` existing (it does not on Windows).
+
+    Runs everywhere, including hosts that cannot create symlinks: the leaf is
+    reported as a link by `os.path.islink` and the flag is removed, which is the
+    exact combination Windows presents.
+    """
+    backend = FilesystemBackend(root_dir=str(tmp_path))
+    victim = tmp_path / "victim.txt"
+    victim.write_text("original", encoding="utf-8")
+
+    monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
+    real_islink = os.path.islink
+    monkeypatch.setattr(os.path, "islink", lambda p: Path(p).name == "victim.txt" or real_islink(p))
+
+    result = backend.write("/victim.txt", "replacement")
+
+    assert result.error is not None
+    assert "symlink" in result.error
+    assert victim.read_text(encoding="utf-8") == "original"
+    assert not list(tmp_path.glob(".victim.txt.*.tmp"))

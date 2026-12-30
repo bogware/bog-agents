@@ -184,8 +184,11 @@ class FilesystemBackend(BackendProtocol):
         """
         # Preserve the O_NOFOLLOW symlink protection of the in-place writers:
         # refuse to replace a symlink (which os.replace would otherwise clobber).
-        # os.path.islink inspects the link itself, not its target.
-        if hasattr(os, "O_NOFOLLOW") and os.path.islink(resolved_path):
+        # os.path.islink inspects the link itself, not its target. The check is
+        # deliberately not gated on `os.O_NOFOLLOW`: Windows lacks the flag, and
+        # there `os.replace` silently swapped the link for a regular file while
+        # POSIX refused, so the same call behaved differently per platform.
+        if os.path.islink(resolved_path):
             msg = f"Refusing to write through symlink: {resolved_path}"
             raise OSError(msg)
 
@@ -664,8 +667,8 @@ class FilesystemBackend(BackendProtocol):
             # first, so an interrupt/ENOSPC mid-write destroyed the original.
             # `_atomic_write` preserves the O_NOFOLLOW symlink refusal: a
             # symlinked final component raises OSError instead of being written
-            # through (same platforms as before — the guard is gated on
-            # `os.O_NOFOLLOW` availability, exactly like the old flags).
+            # through, on every platform (the guard is an explicit `islink`
+            # check, so it also holds on Windows where `os.O_NOFOLLOW` is absent).
             self._atomic_write(nofollow_path, content)
 
             return WriteResult(path=file_path, files_update=None)
