@@ -47,6 +47,22 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _pin_construct_safe_server_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the server model so importing `server_graph` needs no credentials.
+
+    `server_graph` builds its graph at import time and auto-detects a provider
+    when no model is configured. On a machine with no provider credentials
+    (a GitHub-hosted runner) that detection fails and the import exits the
+    process. `ChatOllama` constructs without credentials or a network call, so
+    pinning it keeps these tests about the httpx patch, not about the
+    environment they happen to run in.
+    """
+    monkeypatch.setenv("DA_SERVER_MODEL", "ollama:qwen3:0.6b")
+
 
 class TestAnthropicHttpxPerLoopFix:
     """The patch is the load-bearing fix; verify its shape end-to-end."""
