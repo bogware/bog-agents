@@ -3,7 +3,10 @@
 import asyncio
 import base64
 import concurrent.futures
+import functools
 import hashlib
+import inspect
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal, NotRequired, cast
@@ -747,6 +750,46 @@ def _supports_execution(backend: BackendProtocol) -> bool:
 # 3. Tools that never exceed limits (edit_file, write_file):
 #    These tools return minimal confirmation messages and are never expected to produce
 #    output large enough to exceed token limits, so checking them would be unnecessary.
+logger = logging.getLogger(__name__)
+
+
+def _refusal_as_error(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Hand a backend's refusal of a path to the model instead of raising it.
+
+    A backend refuses a path outside its root, or one that climbs out of it,
+    with `ValueError`. Raised from inside a tool that ends the whole turn:
+    langgraph's tool node re-raises anything that is not a tool-invocation
+    error. The model only needs to be told, so that it can choose another path.
+
+    Args:
+        func: A filesystem tool's sync or async implementation.
+
+    Returns:
+        The same callable, returning `Error: <reason>` where it would have raised.
+    """
+    if inspect.iscoroutinefunction(func):
+
+        @functools.wraps(func)
+        async def _async(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return await func(*args, **kwargs)
+            except ValueError as exc:
+                logger.debug("%s refused its arguments", func.__name__, exc_info=True)
+                return f"Error: {exc}"
+
+        return _async
+
+    @functools.wraps(func)
+    def _sync(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return func(*args, **kwargs)
+        except ValueError as exc:
+            logger.debug("%s refused its arguments", func.__name__, exc_info=True)
+            return f"Error: {exc}"
+
+    return _sync
+
+
 TOOLS_EXCLUDED_FROM_EVICTION = (
     "ls",
     "glob",
@@ -1106,8 +1149,8 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
         return StructuredTool.from_function(
             name="ls",
             description=tool_description,
-            func=sync_ls,
-            coroutine=async_ls,
+            func=_refusal_as_error(sync_ls),
+            coroutine=_refusal_as_error(async_ls),
         )
 
     def _create_read_file_tool(self) -> BaseTool:
@@ -1270,8 +1313,8 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
         return StructuredTool.from_function(
             name="read_file",
             description=tool_description,
-            func=sync_read_file,
-            coroutine=async_read_file,
+            func=_refusal_as_error(sync_read_file),
+            coroutine=_refusal_as_error(async_read_file),
         )
 
     def _create_write_file_tool(self) -> BaseTool:
@@ -1343,8 +1386,8 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
         return StructuredTool.from_function(
             name="write_file",
             description=tool_description,
-            func=sync_write_file,
-            coroutine=async_write_file,
+            func=_refusal_as_error(sync_write_file),
+            coroutine=_refusal_as_error(async_write_file),
         )
 
     def _create_edit_file_tool(self) -> BaseTool:
@@ -1420,8 +1463,8 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
         return StructuredTool.from_function(
             name="edit_file",
             description=tool_description,
-            func=sync_edit_file,
-            coroutine=async_edit_file,
+            func=_refusal_as_error(sync_edit_file),
+            coroutine=_refusal_as_error(async_edit_file),
         )
 
     def _delete_denied(self, validated_path: str) -> str | None:
@@ -1504,8 +1547,8 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
         return StructuredTool.from_function(
             name="delete",
             description=tool_description,
-            func=sync_delete,
-            coroutine=async_delete,
+            func=_refusal_as_error(sync_delete),
+            coroutine=_refusal_as_error(async_delete),
         )
 
     def _create_glob_tool(self) -> BaseTool:
@@ -1569,8 +1612,8 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
         return StructuredTool.from_function(
             name="glob",
             description=tool_description,
-            func=sync_glob,
-            coroutine=async_glob,
+            func=_refusal_as_error(sync_glob),
+            coroutine=_refusal_as_error(async_glob),
         )
 
     def _grep_tool_description(self, *, include_execution: bool) -> str:
@@ -1668,8 +1711,8 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
         return StructuredTool.from_function(
             name="grep",
             description=tool_description,
-            func=sync_grep,
-            coroutine=async_grep,
+            func=_refusal_as_error(sync_grep),
+            coroutine=_refusal_as_error(async_grep),
         )
 
     def _create_execute_tool(self) -> BaseTool:
