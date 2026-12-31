@@ -1097,8 +1097,22 @@ def register_harness_profile(key: str, profile: HarnessProfile | HarnessProfileC
     _register_harness_profile_impl(key, profile)
 
 
+_NAMED_PROFILE_KEYS: set[str] = set()
+"""Keys that `named_harness_profile` has resolved in this process.
+
+A profile picked by name (`FeatureConfig(harness_profile=...)`) applies to
+whatever model the agent runs, so it is not a registration that was meant to
+match a model and missed.
+"""
+
+
 def _has_any_harness_profile() -> bool:
-    """Return `True` when a user has registered any harness profile.
+    """Return `True` when a user has registered a harness profile for a model or provider.
+
+    Profiles selected by name (the built-in `lean`, or one an application
+    registers and passes as `harness_profile=`) are excluded, as bootstrap
+    registrations are: with only those in play, a model without a profile of
+    its own is the normal case, not a misspelled key.
 
     Narrow helper for modules (e.g. `graph.py`) that need to adjust logging
     verbosity based on whether the user has registered any harness profile.
@@ -1113,7 +1127,7 @@ def _has_any_harness_profile() -> bool:
     from bog_agents.profiles import _builtin_profiles
 
     _ensure_harness_profiles_loaded()
-    return bool(_HARNESS_PROFILES.keys() - _builtin_profiles._BOOTSTRAP_HARNESS_KEYS)
+    return bool(_HARNESS_PROFILES.keys() - _builtin_profiles._BOOTSTRAP_HARNESS_KEYS - _NAMED_PROFILE_KEYS)
 
 
 def _get_harness_profile(spec: str) -> HarnessProfile | None:
@@ -1200,6 +1214,7 @@ def named_harness_profile(name: str) -> HarnessProfile:
         known = ", ".join(sorted(_HARNESS_PROFILES)) or "none"
         msg = f"Unknown harness profile {name!r}; registered keys: {known}"
         raise ValueError(msg)
+    _NAMED_PROFILE_KEYS.add(name)
     return profile
 
 

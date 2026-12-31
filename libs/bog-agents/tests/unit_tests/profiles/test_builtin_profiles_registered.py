@@ -55,8 +55,10 @@ def _fresh_bootstrap() -> Iterator[None]:
     saved_loaded = bp._loaded
     saved_thread = bp._loading_thread_id
     saved_keys = bp._BOOTSTRAP_HARNESS_KEYS
+    saved_named = set(hp._NAMED_PROFILE_KEYS)
 
     hp._HARNESS_PROFILES.clear()
+    hp._NAMED_PROFILE_KEYS.clear()
     pp._PROVIDER_PROFILES.clear()
     bp._loaded = False
     bp._loading_thread_id = None
@@ -73,6 +75,8 @@ def _fresh_bootstrap() -> Iterator[None]:
         bp._loaded = saved_loaded
         bp._loading_thread_id = saved_thread
         bp._BOOTSTRAP_HARNESS_KEYS = saved_keys
+        hp._NAMED_PROFILE_KEYS.clear()
+        hp._NAMED_PROFILE_KEYS.update(saved_named)
 
 
 @pytest.mark.usefixtures("_fresh_bootstrap")
@@ -142,3 +146,69 @@ def test_has_any_harness_profile_true_after_user_registration() -> None:
     assert _has_any_harness_profile() is False
     register_harness_profile("customprov:custommodel", HarnessProfile(system_prompt_suffix="x"))
     assert _has_any_harness_profile() is True
+
+
+@pytest.mark.usefixtures("_fresh_bootstrap")
+def test_a_profile_selected_by_name_is_not_a_missed_model_match() -> None:
+    """An application profile picked with `harness_profile=` fits every model."""
+    register_harness_profile("my-app-texts", HarnessProfile(system_prompt_suffix="x"))
+    assert _has_any_harness_profile() is True
+
+    hp.named_harness_profile("my-app-texts")
+
+    assert _has_any_harness_profile() is False
+
+
+@pytest.mark.usefixtures("_fresh_bootstrap")
+def test_the_builtin_lean_profile_does_not_count_as_a_user_registration() -> None:
+    hp.named_harness_profile("lean")
+
+    assert "lean" in hp._HARNESS_PROFILES
+    assert _has_any_harness_profile() is False
+
+
+@pytest.mark.usefixtures("_fresh_bootstrap")
+def test_a_model_keyed_registration_still_counts_beside_a_named_one() -> None:
+    register_harness_profile("my-app-texts", HarnessProfile(system_prompt_suffix="x"))
+    hp.named_harness_profile("my-app-texts")
+    register_harness_profile("customprov:custommodel", HarnessProfile(system_prompt_suffix="y"))
+
+    assert _has_any_harness_profile() is True
+
+
+@pytest.mark.usefixtures("_fresh_bootstrap")
+def test_an_unknown_name_is_not_remembered() -> None:
+    with pytest.raises(ValueError, match="Unknown harness profile"):
+        hp.named_harness_profile("no-such-profile")
+
+    assert "no-such-profile" not in hp._NAMED_PROFILE_KEYS
+
+
+@pytest.mark.usefixtures("_fresh_bootstrap")
+def test_a_named_profile_does_not_make_a_plain_model_log_a_warning(caplog: pytest.LogCaptureFixture) -> None:
+    """Building with only a named profile must not warn about the session's model."""
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    from bog_agents import FeatureConfig, create_agent
+
+    register_harness_profile("my-app-texts", HarnessProfile(system_prompt_suffix="x"))
+    with caplog.at_level("DEBUG", logger=hp.logger.name):
+        create_agent(model=FakeListChatModel(responses=["ok"]), config=FeatureConfig(harness_profile="my-app-texts"))
+
+    misses = [r for r in caplog.records if "No harness profile matched" in r.getMessage()]
+    assert misses
+    assert {r.levelname for r in misses} == {"DEBUG"}
+
+
+@pytest.mark.usefixtures("_fresh_bootstrap")
+def test_a_model_keyed_profile_that_misses_still_warns(caplog: pytest.LogCaptureFixture) -> None:
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+    from bog_agents import create_agent
+
+    register_harness_profile("customprov:custommodel", HarnessProfile(system_prompt_suffix="x"))
+    with caplog.at_level("DEBUG", logger=hp.logger.name):
+        create_agent(model=FakeListChatModel(responses=["ok"]))
+
+    misses = [r for r in caplog.records if "No harness profile matched" in r.getMessage()]
+    assert {r.levelname for r in misses} == {"WARNING"}
