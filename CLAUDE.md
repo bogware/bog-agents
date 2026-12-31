@@ -360,6 +360,10 @@ and `bog_agents/mailbox_store.py` (SQLite `Mailbox`, exactly-once `drain` across
 processes). `session_controller.py` is the CLI glue: `start_session_queue` /
 `poll_session_queue` / `turn_finished` take the App duck-typed so they test against a
 fake; `ServerProcess.detach()` / `adopt()` are the only server-lifecycle changes.
+A session that is killed outright runs no `atexit` hook, so the server child is tied to it
+separately: a job object on Windows (`_job_object.py`) and a watcher process on Linux and
+macOS (`_parent_watch.py`, which stops the server when its pipe to the session closes).
+`detach()` and a normal stop must release whichever is in use before they let go of the pid.
 Every daemon run registers itself while it runs; tests set `BOG_AGENTS_SESSIONS_DIR`.
 
 **Session & thread surfaces**: `session_search.py` maintains a **rebuildable**

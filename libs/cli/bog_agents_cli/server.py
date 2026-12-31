@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from bog_agents_cli._job_object import ChildJob
+    from bog_agents_cli._parent_watch import ParentWatch
 
 logger = logging.getLogger(__name__)
 
@@ -405,6 +406,7 @@ class ServerProcess:
         self._process: subprocess.Popen | None = None
         # Windows: the kernel-side "die with the parent" guarantee (see `_job_object`).
         self._child_job: ChildJob | None = None
+        self._parent_watch: ParentWatch | None = None
         self._temp_dir: tempfile.TemporaryDirectory | None = None
         # File handle for the server log. Open during ``start()`` and
         # closed in ``stop()``. Path resolved by ``_resolve_server_log_path``.
@@ -579,10 +581,15 @@ class ServerProcess:
         # pattern in main.py/app.py. (Does not cover SIGKILL.)
         atexit.register(self.stop)
         # A killed parent runs no atexit hook. On Windows a job object makes
-        # the kernel end the child instead; `detach()` releases it.
+        # the kernel end the child instead; elsewhere a watcher process does
+        # it. `detach()` releases whichever one is in use.
         from bog_agents_cli._job_object import ChildJob
+        from bog_agents_cli._parent_watch import ParentWatch
 
         self._child_job = ChildJob.assign(getattr(self._process, "_handle", 0) or 0)
+        self._parent_watch = ParentWatch.start(
+            self._process.pid, grace_seconds=_SHUTDOWN_TIMEOUT
+        )
 
         try:
             await wait_for_server_healthy(
@@ -611,6 +618,12 @@ class ServerProcess:
                 terminate(self._adopted_pid, force=True)
                 self._adopted_pid = 0
             return
+
+        # Before the server goes: once it has exited its pid can be reused,
+        # and the watcher must not be left holding it.
+        if self._parent_watch is not None:
+            self._parent_watch.close()
+            self._parent_watch = None
 
         if self._process.poll() is None:
             logger.info("Stopping langgraph dev server (pid=%d)", self._process.pid)
@@ -694,6 +707,10 @@ class ServerProcess:
             msg = "could not release the server from this process; it would stop when this session exits"
             raise RuntimeError(msg)
         self._child_job = None
+        if self._parent_watch is not None and not self._parent_watch.release():
+            msg = "could not release the server from this process; it would stop when this session exits"
+            raise RuntimeError(msg)
+        self._parent_watch = None
         atexit.unregister(self.stop)
         self._process = None
         self._adopted_pid = 0

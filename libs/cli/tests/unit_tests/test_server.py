@@ -200,6 +200,10 @@ class TestServerProcess:
                 return_value=log_path,
             ),
             patch("bog_agents_cli.server.subprocess.Popen", return_value=process),
+            # That patch replaces `Popen` for every module, so off Windows the
+            # parent watcher would be this same mock and its `wait` would be
+            # counted below.
+            patch("bog_agents_cli._parent_watch.ParentWatch.start", return_value=None),
             patch(
                 "bog_agents_cli.server.wait_for_server_healthy",
                 new=AsyncMock(side_effect=RuntimeError("boom")),
