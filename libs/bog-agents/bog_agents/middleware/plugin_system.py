@@ -29,6 +29,7 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, StructuredTool
 from typing_extensions import TypedDict
 
+from bog_agents._home import bog_agents_home
 from bog_agents.git_env import hardened_git_env
 
 logger = logging.getLogger(__name__)
@@ -244,8 +245,8 @@ class PluginSystemMiddleware(AgentMiddleware[PluginSystemState, ContextT, Respon
         registry_url: str = "",
         working_dir: Path | None = None,
     ) -> None:
-        self._plugins_dir = plugins_dir or Path.home() / ".bog-agents" / "plugins"
-        self._skills_dir = skills_dir or Path.home() / ".bog-agents" / "skills"
+        self._plugins_dir = plugins_dir or bog_agents_home() / "plugins"
+        self._skills_dir = skills_dir or bog_agents_home() / "skills"
         self._registry_url = registry_url
         self._working_dir = working_dir or Path.cwd()
         self._installed: dict[str, InstalledPlugin] = {}

@@ -21,6 +21,8 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, StructuredTool
 from typing_extensions import TypedDict
 
+from bog_agents._home import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 
@@ -82,7 +84,7 @@ class ConversationBranchMiddleware(AgentMiddleware[ConversationBranchState, Cont
         global_memory_dir: Path | None = None,
     ) -> None:
         self._working_dir = working_dir or Path.cwd()
-        self._global_dir = global_memory_dir or Path.home() / ".bog-agents"
+        self._global_dir = global_memory_dir or bog_agents_home()
         self._branches: dict[str, ConversationBranch] = {}
         self._current_branch: str = "main"
         self._branch_counter = 0
