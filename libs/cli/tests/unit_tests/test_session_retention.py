@@ -515,6 +515,9 @@ class TestAgainstTheRealCheckpointer:
             for m in saved.checkpoint["channel_values"]["messages"]
         ]
 
+    # Three real sessions, each building the whole agent: about 6 s on a fast
+    # disk and 29 s in a Linux container, against the suite's 30 s default.
+    @pytest.mark.timeout(120)
     async def test_a_compacted_thread_resumes_with_its_whole_history(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
