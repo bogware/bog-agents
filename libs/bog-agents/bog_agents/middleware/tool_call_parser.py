@@ -64,7 +64,7 @@ from langchain.agents.middleware.types import (
     ResponseT,
     ToolCallRequest,
 )
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 if TYPE_CHECKING:
     pass
@@ -555,6 +555,46 @@ def salvage_unparsed_tool_call(raw: str, tools: Sequence[Any]) -> AIMessage | No
     return AIMessage(content=prose, tool_calls=[call])
 
 
+_BARE_ARGUMENTS_REASK = (
+    "Your last message was only this JSON object:\n{text}\n"
+    "It matches the arguments of the `{tool}` tool, but no tool was called. "
+    "If you meant to call `{tool}`, call it now as a tool call. Otherwise give your answer in words."
+)
+
+
+def bare_arguments_tool(text: str, tools: Sequence[Any]) -> str | None:
+    """Name the tool a message is the arguments of, when the message is nothing else.
+
+    A model sometimes ends a turn by writing a tool call's arguments as its
+    reply, with no tool name: `{"file_path": "/a.py", "limit": 50}`. The
+    turn then finishes with that object as the "answer".
+
+    The rule is deliberately narrower than `salvage_unparsed_tool_call`,
+    because here no runtime has said the model was calling a tool: the whole
+    message must be one non-empty JSON object, and its keys must fit exactly
+    one bound tool that has at least one required argument.
+
+    Args:
+        text: The assistant message content.
+        tools: The tools bound to the request.
+
+    Returns:
+        The tool's name, or `None` when the message is anything else.
+    """
+    stripped = text.strip()
+    if not (stripped.startswith("{") and stripped.endswith("}")):
+        return None
+    try:
+        args = json.loads(stripped)
+    except ValueError:
+        return None
+    if not isinstance(args, dict) or not args:
+        return None
+    signatures = [sig for sig in map(_tool_signature, tools) if sig is not None]
+    names = sorted({name for name, accepted, required in signatures if required and required <= set(args) <= accepted})
+    return names[0] if len(names) == 1 else None
+
+
 def _strip_bare_object(text: str) -> tuple[_ParsedCall, str] | None:
     """Recover a tool call when the entire message body is one JSON object.
 
@@ -858,7 +898,16 @@ class ToolCallParserMiddleware(AgentMiddleware[ToolCallParserState, ContextT, Re
             if salvaged is None:
                 raise
             response = salvaged
-        return self._maybe_recover(response)
+        response = self._maybe_recover(response)
+        reask = self._bare_arguments_reask(response, request)
+        if reask is None:
+            return response
+        try:
+            return self._maybe_recover(call_next(reask))
+        except Exception:
+            # The second ask is a courtesy: what the model already said stands.
+            logger.debug("Re-asking after a bare arguments reply failed", exc_info=True)
+            return response
 
     async def awrap_model_call(
         self,
@@ -873,7 +922,41 @@ class ToolCallParserMiddleware(AgentMiddleware[ToolCallParserState, ContextT, Re
             if salvaged is None:
                 raise
             response = salvaged
-        return self._maybe_recover(response)
+        response = self._maybe_recover(response)
+        reask = self._bare_arguments_reask(response, request)
+        if reask is None:
+            return response
+        try:
+            return self._maybe_recover(await call_next(reask))
+        except Exception:
+            # See wrap_model_call: what the model already said stands.
+            logger.debug("Re-asking after a bare arguments reply failed", exc_info=True)
+            return response
+
+    def _bare_arguments_reask(self, response: ModelResponse, request: ModelRequest) -> ModelRequest | None:
+        """Build the one follow-up request for a reply that is only a tool's arguments.
+
+        The call is not guessed at and run: the model is shown what it wrote and
+        asked to make the call itself, so a reply that merely looks like
+        arguments costs one more model call and nothing else.
+
+        Args:
+            response: The response just received, after text-format recovery.
+            request: The request that produced it.
+
+        Returns:
+            The follow-up request, or `None` when the reply is anything else.
+        """
+        messages = [m for m in getattr(response, "result", None) or [] if isinstance(m, AIMessage)]
+        if len(messages) != 1 or messages[0].tool_calls or not isinstance(messages[0].content, str):
+            return None
+        tool = bare_arguments_tool(messages[0].content, list(getattr(request, "tools", None) or []))
+        if tool is None:
+            return None
+        if self._log_recoveries:
+            logger.info("Reply was only the arguments of %s; asking the model to make the call", tool)
+        nudge = HumanMessage(content=_BARE_ARGUMENTS_REASK.format(text=messages[0].content.strip(), tool=tool))
+        return request.override(messages=[*request.messages, messages[0], nudge])
 
     def _salvage(self, exc: Exception, request: ModelRequest) -> ModelResponse | None:
         """Recover the model's message from a runtime's "could not parse tool call" failure.
