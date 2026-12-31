@@ -26,10 +26,13 @@ classifiers = [
     "Topic :: Terminals",
 ]
 dependencies = [
-    # Framework — accept any 0.x release of the SDK. The CLI tracks the
-    # SDK closely; tighten back to a major-minor pin if a future SDK
-    # release breaks compat.
-    "bog-agents>=0.7.0,<1.0.0",
+    # Framework. The CLI calls SDK functions as they are added, so its floor
+    # is the SDK version it was released with: the two are in one
+    # `linked-versions` release group and always ship together. The marker
+    # makes release-please rewrite the first version on this line (the floor)
+    # in every release PR; `tests/unit_tests/test_sdk_constraint.py` fails that
+    # PR if the result does not admit the SDK being released.
+    "bog-agents>=0.9.14,<1.0.0", # x-release-please-version
     "langchain>=1.2.10,<2.0.0",
     "langgraph>=1.1.2,<2.0.0",
     "langgraph-checkpoint-sqlite>=3.0.0,<4.0.0",
