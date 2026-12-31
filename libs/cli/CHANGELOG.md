@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.10.0](https://github.com/bogware/bog-agents/compare/bog-agents-cli==0.9.15...bog-agents-cli==0.10.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **cli:** commit the PyInstaller spec the standalone Windows build runs ([9ce9940](https://github.com/bogware/bog-agents/commit/9ce9940c6154121d70763f1f173d4c7fbd7f31ab))
+* **cli:** end the session server when the session process is killed on Windows ([1d5dc7e](https://github.com/bogware/bog-agents/commit/1d5dc7ebc42dee20d797087b72b472a131169012))
+* **cli:** make the docker sandbox start, run commands and move files ([c58c201](https://github.com/bogware/bog-agents/commit/c58c2018a1e522c5a6148e508316a525306027dd))
+
 ## [0.9.15](https://github.com/bogware/bog-agents/compare/bog-agents-cli==0.9.14...bog-agents-cli==0.9.15) (2026-12-31)
 
 
