@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.9.15](https://github.com/bogware/bog-agents/compare/bog-agents==0.9.14...bog-agents==0.9.15) (2026-12-31)
+
+
+### Features
+
+* **cli:** bundle every model provider by default + clearer missing-provider diagnostics ([809ad1a](https://github.com/bogware/bog-agents/commit/809ad1af88f002b41366ed96da98d378bfdf53d8))
+* **cli:** cut fixed per-request tokens and fit the harness to local context windows ([16faae0](https://github.com/bogware/bog-agents/commit/16faae0ec5c98a5d04934c8dfe83ddddfbd2c7d7))
+* **cli:** run headless prompts in-process and stop loading the anthropic sdk for other providers ([48e4689](https://github.com/bogware/bog-agents/commit/48e4689624ad2fbab34df390a6b61ac7946d5a52))
+* **cli:** send compact prompt texts by default ([c393bf1](https://github.com/bogware/bog-agents/commit/c393bf1546af1c4a51bbc24ed6514ca50724b803))
+* **sdk:** add a total budget for injected memory files ([993f8fa](https://github.com/bogware/bog-agents/commit/993f8fafbece8d4071f3025d074a6f245bbebf28))
+* **sdk:** let a harness profile replace the todo and subagent prompt sections ([04e90ac](https://github.com/bogware/bog-agents/commit/04e90ac9ee3fc8de40c8ba67ec9c45ecdaa3cf59))
+* **sdk:** make the provider retry policy injectable ([65f259d](https://github.com/bogware/bog-agents/commit/65f259d6803206a26b10ef6c44dbcb503c4c6976))
+
+
+### Bug Fixes
+
+* **cli:** check process liveness without spawning tasklist ([c27e254](https://github.com/bogware/bog-agents/commit/c27e254f71a85bfa9874621948e0fd2c74431c5e))
+* **cli:** honour BOG_AGENTS_HOME everywhere in the CLI, SDK and daemon ([981dfc2](https://github.com/bogware/bog-agents/commit/981dfc269b73175c7c59a36ce1abfc275dd7f30b))
+* **cli:** retry an overloaded or rate-limited Anthropic request ([c31c5ab](https://github.com/bogware/bog-agents/commit/c31c5ab58a98a84d1dd6d90bb2d1d9b91a0e03bd))
+* **sdk:** ask again when a reply is only a tool's arguments ([08f5957](https://github.com/bogware/bog-agents/commit/08f5957c644fceaa590fe5e52c2cb1d980d460fa))
+* **sdk:** count a process that refuses access as alive ([d8a0a28](https://github.com/bogware/bog-agents/commit/d8a0a28eb829739b732e72d5b433dcb791102884))
+* **sdk:** get a local model's turn to its answer ([ebfb8d4](https://github.com/bogware/bog-agents/commit/ebfb8d459b36e456843958a4eb3682c4ee07e1ea))
+* **sdk:** give saved tool results names a model can copy back ([38444e3](https://github.com/bogware/bog-agents/commit/38444e3b73877e88f2befa1c2d21ef6e02090704))
+* **sdk:** keep a failed summary from ending the turn on langchain 1.7 ([309fcee](https://github.com/bogware/bog-agents/commit/309fcee3cc7ac24be08098009cf9a7bdb68a96ce))
+* **sdk:** keep the end of long command output and let the result limit follow the window ([c29bfb6](https://github.com/bogware/bog-agents/commit/c29bfb698b2cf4ba8b88260e49a5a6686206015d))
+* **sdk:** let a stop check refuse an empty final reply ([0e10c10](https://github.com/bogware/bog-agents/commit/0e10c10bcaaf0d5a2b6a65701ab5e600d6dc6ad0))
+* **sdk:** make tool calls fast and survivable on local models ([ca9adea](https://github.com/bogware/bog-agents/commit/ca9adea9fab75eb96cca1796f4d8e4abe9568742))
+* **sdk:** name the requested path when a routed file is missing ([1fef76f](https://github.com/bogware/bog-agents/commit/1fef76f43b57f11a66f2de83693745f30172e46d))
+* **sdk:** normalize shell-tool cmd/argv-list args onto command ([23efc7d](https://github.com/bogware/bog-agents/commit/23efc7d5c2c8e5eaba4244fbaeeb9ac89e2f7a8f))
+* **sdk:** price Claude and OpenAI models at their current rates, cache reads included ([e4a5f87](https://github.com/bogware/bog-agents/commit/e4a5f87b20d1d6c179563fb04e6811c9c0c2eaef))
+* **sdk:** price current models at their list rates, cache reads included ([726c919](https://github.com/bogware/bog-agents/commit/726c91998222daa6bc422f2bf01c45e5efb42586))
+* **sdk:** recover a tool call the runtime could not parse ([7715359](https://github.com/bogware/bog-agents/commit/7715359e4f84a606a1f3362509e3e26751cfba11))
+* **sdk:** recover tool calls a local server returns as text ([5a19ad4](https://github.com/bogware/bog-agents/commit/5a19ad4a609d898628520ee046166d706c715c76))
+* **sdk:** refuse writes onto a symlinked leaf on windows too ([c24e535](https://github.com/bogware/bog-agents/commit/c24e53537121d273c436573f18e8ab34fd166878))
+* **sdk:** resolve real absolute paths inside a sandboxed root ([861a229](https://github.com/bogware/bog-agents/commit/861a2295753ae570fb166d384f9a945cb6fe4f1f))
+* **sdk:** resolve the home directory through BOG_AGENTS_HOME everywhere ([77c2b92](https://github.com/bogware/bog-agents/commit/77c2b9228f03c43e429949d013723fc7dab5c533))
+* **sdk:** return a refused path to the model instead of ending the turn ([50decf6](https://github.com/bogware/bog-agents/commit/50decf604fa29737c5b08f96cbb37fd189dd649d))
+* **sdk:** run file-tool calls that use the wrong argument details ([3927694](https://github.com/bogware/bog-agents/commit/3927694b634d284db70b3b3921934369713e482d))
+* **sdk:** run file-tool calls that use the wrong argument details ([29dc21b](https://github.com/bogware/bog-agents/commit/29dc21b371d9693075af85ccef786b20b5792a84))
+* **sdk:** say when the path given to ls, glob or grep does not exist ([83d835d](https://github.com/bogware/bog-agents/commit/83d835dae65a190564796e0882323b75d6f5c462))
+* **sdk:** say when the path given to ls, glob or grep does not exist ([0917505](https://github.com/bogware/bog-agents/commit/091750574bc452f6c2cc18817711e13123130b12))
+* **sdk:** search the project's files in glob, not its dependencies ([ff79d68](https://github.com/bogware/bog-agents/commit/ff79d68ca0d9e69a393f5ec81b257fda57213d7f))
+* **sdk:** seed the checkpoint index from the repository's own ([a178f3f](https://github.com/bogware/bog-agents/commit/a178f3f621e7cbe378e9a0fbc8f962079e6c7860))
+* **sdk:** stop a short model id inheriting a longer model's context window ([6c67917](https://github.com/bogware/bog-agents/commit/6c6791798de2496444bad86d96e74cb387383daa))
+* **sdk:** stop loading the anthropic sdk for sessions on other providers ([dcb8fe7](https://github.com/bogware/bog-agents/commit/dcb8fe730f0aba3136e02f3b8677cea2eaa56c2b))
+* **sdk:** stop warning about a missed profile match when the profile was selected by name ([4867896](https://github.com/bogware/bog-agents/commit/48678966e86e8ac4b3131ea499b18417d72aa19b))
+* **sdk:** stop warning about a missed profile match when the profile was selected by name ([47a0424](https://github.com/bogware/bog-agents/commit/47a0424a119c214ce476ab8c8077a5a5a2a16bbb))
+* **sdk:** write and delete the file a real path names ([6f832de](https://github.com/bogware/bog-agents/commit/6f832deeda853eaca1a7295410065d6298479b41))
+
 ## [0.9.14](https://github.com/bogware/bog-agents/compare/bog-agents==0.9.13...bog-agents==0.9.14) (2026-09-06)
 
 
