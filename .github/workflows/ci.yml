@@ -101,8 +101,6 @@ jobs:
         run: uv run --group test pytest tests/ -q --timeout=30
         working-directory: ${{ matrix.package.dir }}
 
-  # macOS covers the launchd / seatbelt / PTY code paths. Two cells keep the
-  # queue short on the smaller hosted macOS pool. Not on PRs: see the header.
   windows-standalone:
     # The release workflow's bundle build, runnable by hand on any branch
     # (Actions > CI > Run workflow > standalone). At about 15 minutes it is too
@@ -133,6 +131,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # macOS covers the launchd / seatbelt / PTY code paths, and for the CLI the
+  # code that has no `/proc` to lean on (the session-server watcher). One cell
+  # per package keeps the queue short on the smaller hosted macOS pool. Not on
+  # PRs: see the header.
   test-macos:
     # No `name:` on purpose: a job skipped by its `if` is listed under its raw
     # name, and an unexpanded matrix expression would show on every PR.
@@ -142,9 +144,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [sdk, daemon]
+        package: [sdk, cli, daemon]
     env:
-      PACKAGE_DIR: ${{ matrix.package == 'sdk' && 'libs/bog-agents' || 'libs/daemon' }}
+      PACKAGE_DIR: ${{ matrix.package == 'sdk' && 'libs/bog-agents' || matrix.package == 'cli' && 'libs/cli' || 'libs/daemon' }}
     steps:
       - uses: actions/checkout@v4
       - uses: "./.github/actions/uv_setup"
