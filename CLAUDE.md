@@ -213,6 +213,11 @@ the edge. Preserve that split when touching them, and preserve each one's
 - `tools/coercion.py` — `SemanticBool` / `SemanticNumber` annotations coerce
   loose model output (`"yes"`, `"1k"`) at pydantic validation time. The JSON
   schema the model sees stays `boolean` / `number`.
+- `tools/arg_aliases.py` — the argument-*name* sibling: `read_file(path=...)`,
+  `edit_file(old_str=...)` and `line_start` / `line_end` ranges are rewritten to
+  the declared names on the model's response (`FilesystemMiddleware.wrap_model_call`),
+  so approvals, hooks and logs see canonical calls. An alias applies only when the
+  declared argument is absent — never change a call that already validates.
 
 **Middleware ordering** (Wave W): the order of middleware in `graph.py` is load-bearing for correctness (CostTracker must wrap before Summarization, Summarization must run before PromptCaching, etc.). The canonical order is locked by `tests/unit_tests/test_middleware_canonical_order.py` — when an intentional reorder is needed, audit the affected interactions and update the test assertions in the same commit. Hard ordering constraints (e.g. ResultSynthesis requires ParallelWorktree earlier in the list) are also declared via `requires: ClassVar` and enforced at build time by `_validate_middleware_ordering`.
 
