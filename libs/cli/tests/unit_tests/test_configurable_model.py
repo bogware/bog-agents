@@ -637,3 +637,84 @@ class TestIsOllamaModel:
     def test_returns_false_when_import_missing(self) -> None:
         with patch.dict("sys.modules", {"langchain_ollama": None}):
             assert _is_ollama_model(_make_model("anything")) is False
+
+
+class _ConverseShaped:
+    """Shaped like `langchain_aws.ChatBedrockConverse`.
+
+    Checked against the real class: `model_dump()` has `model_id` and neither
+    `model_name` nor `model`, and `_get_ls_params` reports `amazon_bedrock`.
+    """
+
+    def __init__(self, model_id: str) -> None:
+        self.model_id = model_id
+
+    def model_dump(self) -> dict[str, str]:
+        return {"model_id": self.model_id, "region_name": "us-east-1"}
+
+    def _get_ls_params(self, **_kwargs: Any) -> dict[str, str]:
+        return {"ls_provider": "amazon_bedrock", "ls_model_type": "chat"}
+
+
+class TestSpecOfABuiltModel:
+    """A session that never ran `/model` has only the built model to go by."""
+
+    def test_native_model_id_reads_model_name(self) -> None:
+        from bog_agents_cli.configurable_model import native_model_id
+
+        assert native_model_id(_make_model("claude-sonnet-5-6")) == "claude-sonnet-5-6"
+
+    def test_native_model_id_reads_a_bedrock_model(self) -> None:
+        from bog_agents_cli.configurable_model import native_model_id
+
+        model = _ConverseShaped("us.anthropic.claude-sonnet-4-6")
+        assert native_model_id(model) == "us.anthropic.claude-sonnet-4-6"
+
+    def test_native_model_id_of_an_unreadable_model_is_empty(self) -> None:
+        from bog_agents_cli.configurable_model import native_model_id
+
+        assert native_model_id(object()) == ""
+
+    def test_bedrock_claude_without_an_override_gets_native_effort(self) -> None:
+        """It used to get `temperature: 0.7`, which Claude 4.7 and later reject."""
+        from bog_agents_cli.configurable_model import _effort_settings_for
+
+        model = _ConverseShaped("us.anthropic.claude-sonnet-5-6")
+        assert _effort_settings_for(None, model, "high") == {
+            "additional_model_request_fields": {
+                "thinking": {"type": "adaptive", "display": "summarized"},
+                "output_config": {"effort": "high"},
+            }
+        }
+
+    def test_bedrock_level_the_model_lacks_sends_nothing(self) -> None:
+        from bog_agents_cli.configurable_model import _effort_settings_for
+
+        model = _ConverseShaped("us.anthropic.claude-sonnet-4-6")
+        assert _effort_settings_for(None, model, "xhigh") == {}
+
+    @pytest.mark.parametrize("level", ["none", "low", "medium", "high", "xhigh", "max"])
+    def test_no_openai_model_in_the_catalog_is_sent_a_temperature(
+        self, level: str
+    ) -> None:
+        """GPT-5.6 and every GPT-6 model answer `temperature` with a 400."""
+        from bog_agents_cli.configurable_model import _effort_settings_for
+        from bog_agents_cli.provider_catalog import DEFAULT_MODEL_CANDIDATES
+
+        for model in DEFAULT_MODEL_CANDIDATES["openai"]:
+            settings = _effort_settings_for(f"openai:{model}", None, level)
+            assert "temperature" not in settings, (model, level, settings)
+
+    def test_gpt_6_at_the_default_effort(self) -> None:
+        request = _make_request(
+            _make_model("gpt-6.2-sol"),
+            context=CLIContext(effort_level="high"),
+        )
+        model = cast("Any", request.model)
+        model._get_ls_params.return_value = {"ls_provider": "openai"}
+        captured: list[ModelRequest] = []
+        _mw.wrap_model_call(
+            request, lambda r: (captured.append(r), _make_response())[1]
+        )
+        settings = captured[0].model_settings
+        assert settings == {"reasoning": {"effort": "high", "summary": "auto"}}

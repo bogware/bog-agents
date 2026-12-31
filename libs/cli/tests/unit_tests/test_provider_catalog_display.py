@@ -131,6 +131,15 @@ class TestDeriveModelDisplay:
             ("bedrock_converse", "deepseek.v3.2", "DeepSeek V3.2"),
             ("bedrock_converse", "us.deepseek.r1-v1:0", "DeepSeek R1 (Bedrock US)"),
             ("deepseek", "deepseek-chat", "DeepSeek Chat"),
+            # The tier was dropped: `gpt-6.2-sol` and `gpt-6.2-astra` both
+            # rendered as 'GPT-6.2'.
+            ("openai", "gpt-6.2-sol", "GPT-6.2 Sol"),
+            ("openai", "gpt-6.2-astra", "GPT-6.2 Astra"),
+            ("openai", "gpt-6-luna", "GPT-6 Luna"),
+            ("openai", "gpt-5.5-pro", "GPT-5.5 Pro"),
+            ("openai", "gpt-5.4-mini", "GPT-5.4 Mini"),
+            ("openai", "gpt-5.4-2026-03-05", "GPT-5.4"),
+            ("openai", "gpt-4o-mini", "GPT-4o Mini"),
         ],
     )
     def test_names_of_current_models(

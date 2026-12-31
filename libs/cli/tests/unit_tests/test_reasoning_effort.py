@@ -73,8 +73,68 @@ class TestSupportedEffortsOpenAI:
         assert got == OPENAI_56_EFFORTS
         assert "max" in got
 
-    def test_non_gpt5_openai_unsupported(self) -> None:
-        assert supported_efforts_for_model("openai:gpt-4o") == ()
+    @pytest.mark.parametrize("model", ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "o3"])
+    def test_non_gpt5_openai_unsupported(self, model: str) -> None:
+        assert supported_efforts_for_model(f"openai:{model}") == ()
+
+    # What each model the API served on 2026-12-31 accepted in a real request.
+    _WITHOUT_NONE = ("low", "medium", "high", "xhigh", "max")
+    _WITH_NONE = ("none", "low", "medium", "high", "xhigh", "max")
+    _TO_XHIGH = ("none", "low", "medium", "high", "xhigh")
+    _PRO = ("medium", "high", "xhigh")
+
+    @pytest.mark.parametrize(
+        ("model", "expected"),
+        [
+            ("gpt-6.3-astra", _WITHOUT_NONE),
+            ("gpt-6.2-astra", _WITHOUT_NONE),
+            ("gpt-6.2-sol", _WITHOUT_NONE),
+            ("gpt-6.1-sol", _WITHOUT_NONE),
+            ("gpt-6-astra", _WITHOUT_NONE),
+            ("gpt-6.1-terra", _WITH_NONE),
+            ("gpt-6-sol", _WITH_NONE),
+            ("gpt-6-luna", _WITH_NONE),
+            ("gpt-5.6-sol", _WITH_NONE),
+            ("gpt-5.6-terra", _WITH_NONE),
+            ("gpt-5.6-luna", _WITH_NONE),
+            ("gpt-5.5", _TO_XHIGH),
+            ("gpt-5.4", _TO_XHIGH),
+            ("gpt-5.4-mini", _TO_XHIGH),
+            ("gpt-5.4-nano", _TO_XHIGH),
+            ("gpt-5.3-codex", _TO_XHIGH),
+            ("gpt-5.2", _TO_XHIGH),
+            ("gpt-5.1", ("none", "low", "medium", "high")),
+            ("gpt-5.5-pro", _PRO),
+            ("gpt-5.4-pro", _PRO),
+            ("gpt-5.2-pro", _PRO),
+            # A dated snapshot is the same model.
+            ("gpt-5.4-2026-03-05", _TO_XHIGH),
+            ("gpt-6.2-sol-2026-11-04", _WITHOUT_NONE),
+        ],
+    )
+    def test_each_served_model(self, model: str, expected: tuple[str, ...]) -> None:
+        assert supported_efforts_for_model(f"openai:{model}") == expected
+
+    @pytest.mark.parametrize("model", ["gpt-6.4-sol", "gpt-7-nova", "gpt-10"])
+    def test_a_generation_this_module_has_not_seen_is_a_reasoning_model(
+        self, model: str
+    ) -> None:
+        """It must never fall to the `temperature` preset, which GPT-6 rejects.
+
+        The gate used to be `startswith("gpt-5")`, so every GPT-6 turn in the
+        TUI (default effort `high`) was sent `temperature: 0.7` and failed.
+        """
+        got = supported_efforts_for_model(f"openai:{model}")
+        assert got == self._WITHOUT_NONE
+        assert model_params_for_effort(f"openai:{model}", "high") == {
+            "reasoning": {"effort": "high", "summary": "auto"}
+        }
+
+    def test_every_openai_model_in_the_catalog_has_an_effort_control(self) -> None:
+        from bog_agents_cli.provider_catalog import DEFAULT_MODEL_CANDIDATES
+
+        for model in DEFAULT_MODEL_CANDIDATES["openai"]:
+            assert supported_efforts_for_model(f"openai:{model}"), model
 
 
 class TestSupportedEffortsOtherProviders:
@@ -158,6 +218,44 @@ class TestBedrockNativeEffort:
     def test_bedrock_non_anthropic_id_unsupported(self) -> None:
         assert supported_efforts_for_model("bedrock:meta.llama3-70b") == ()
 
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "us.anthropic.claude-haiku-5-5",
+            "global.anthropic.claude-fable-5-2",
+            "anthropic.claude-haiku-5-5",
+        ],
+    )
+    def test_bedrock_haiku_5_and_fable_have_an_effort_control(self, model: str) -> None:
+        # They were left on the `temperature` preset, which they reject.
+        spec = f"bedrock_converse:{model}"
+        assert supported_efforts_for_model(spec) == ANTHROPIC_EFFORTS
+        assert "additional_model_request_fields" in (
+            model_params_for_effort(spec, "low") or {}
+        )
+
+    def test_bedrock_haiku_4_5_dated_id_is_still_non_reasoning(self) -> None:
+        spec = "bedrock_converse:us.anthropic.claude-haiku-4-5-20251001-v1:0"
+        assert supported_efforts_for_model(spec) == ()
+
+    def test_the_provider_name_a_built_bedrock_model_reports(self) -> None:
+        # `ChatBedrockConverse` reports `amazon_bedrock`, not `bedrock_converse`.
+        spec = "amazon_bedrock:us.anthropic.claude-sonnet-4-6"
+        assert supported_efforts_for_model(spec) == ANTHROPIC_EFFORTS_NO_XHIGH
+
+    def test_every_bedrock_claude_in_the_catalog_that_rejects_temperature(
+        self,
+    ) -> None:
+        from bog_agents_cli.provider_catalog import DEFAULT_MODEL_CANDIDATES
+
+        accepts_temperature = ("claude-haiku-4-5",)
+        for model in DEFAULT_MODEL_CANDIDATES["bedrock_converse"]:
+            if ".anthropic." not in model or any(
+                name in model for name in accepts_temperature
+            ):
+                continue
+            assert supported_efforts_for_model(f"bedrock_converse:{model}"), model
+
 
 class TestSupportedEffortsEdgeCases:
     def test_none_spec(self) -> None:
@@ -238,7 +336,29 @@ class TestDefaultEffort:
         assert default_effort_for_model("openai:gpt-5.6") == "medium"
 
     def test_unknown_default_none(self) -> None:
-        assert default_effort_for_model("openai:gpt-5.4") is None
+        assert default_effort_for_model("openai:gpt-5") is None
+
+    @pytest.mark.parametrize(
+        ("model", "expected"),
+        [
+            # The effort the Responses API echoed for a request that set none.
+            ("gpt-6.3-astra", "medium"),
+            ("gpt-6.2-sol", "medium"),
+            ("gpt-6-luna", "medium"),
+            ("gpt-5.6-sol", "medium"),
+            ("gpt-5.5", "medium"),
+            ("gpt-5.5-pro", "high"),
+            ("gpt-5.4-pro", "medium"),
+            ("gpt-5.2-pro", "medium"),
+            ("gpt-5.4", "none"),
+            ("gpt-5.4-mini", "none"),
+            ("gpt-5.3-codex", "none"),
+            ("gpt-5.2", "none"),
+            ("gpt-5.1", "none"),
+        ],
+    )
+    def test_openai_defaults(self, model: str, expected: str) -> None:
+        assert default_effort_for_model(f"openai:{model}") == expected
 
     def test_non_reasoning_default_none(self) -> None:
         assert default_effort_for_model("openai:gpt-4o") is None

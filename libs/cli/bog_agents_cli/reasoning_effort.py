@@ -84,13 +84,43 @@ class ReasoningProviderConfig(NamedTuple):
 
 
 OPENAI_EFFORTS: tuple[EffortLabel, ...] = ("none", "low", "medium", "high", "xhigh")
-"""OpenAI GPT-5 effort labels before GPT-5.6 for `reasoning.effort`.
+"""OpenAI `reasoning.effort` labels for GPT-5.2 to GPT-5.5.
 
-See https://platform.openai.com/docs/guides/reasoning.
+See https://platform.openai.com/docs/guides/reasoning. The OpenAI tables in
+this module are what each served model accepted in a real request on
+2026-12-31, not what the guide lists.
 """
 
+OPENAI_51_EFFORTS: tuple[EffortLabel, ...] = ("none", "low", "medium", "high")
+"""OpenAI effort labels for GPT-5.1, which predates `xhigh`."""
+
 OPENAI_56_EFFORTS: tuple[EffortLabel, ...] = (*OPENAI_EFFORTS, "max")
-"""OpenAI GPT-5.6 effort labels for `reasoning.effort`."""
+"""OpenAI effort labels for GPT-5.6 and the GPT-6 models that can turn reasoning off."""
+
+OPENAI_ALWAYS_REASONING_EFFORTS: tuple[EffortLabel, ...] = (
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+)
+"""OpenAI effort labels for GPT-6 models that reject `none`.
+
+Also what an unrecognized GPT-6 or later id gets: every GPT-6 model accepted
+these five.
+"""
+
+OPENAI_PRO_EFFORTS: tuple[EffortLabel, ...] = ("medium", "high", "xhigh")
+"""OpenAI effort labels for the `-pro` models, which reject `none` and `low`."""
+
+_OPENAI_GPT6_WITH_NONE: tuple[str, ...] = ("gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna")
+"""GPT-6 models that accept `none`.
+
+No naming rule separates them (`gpt-6-sol` accepts it, `gpt-6.1-sol` and
+`gpt-6.2-sol` do not), so they are listed.
+"""
+
+_OPENAI_GPT_VERSION_RE = re.compile(r"^gpt-(\d+)(?:\.(\d+))?(?![\d.])")
 
 ANTHROPIC_EFFORTS: tuple[EffortLabel, ...] = ("low", "medium", "high", "xhigh", "max")
 """Anthropic `output_config.effort` labels for Opus 4.7+ and Sonnet 5.
@@ -151,16 +181,65 @@ def _has_version(model: str, token: str) -> bool:
     return re.search(rf"{re.escape(token)}(?!\d)", model) is not None
 
 
+def _openai_gpt_version(model: str) -> tuple[int, int] | None:
+    """Return `(major, minor)` for a `gpt-N[.M]...` name, else `None`.
+
+    `gpt-6-astra` is `(6, 0)`, `gpt-5.4-mini` is `(5, 4)`, and a dated snapshot
+    such as `gpt-5.4-2026-03-05` is still `(5, 4)`: a minor version needs a dot.
+    """
+    match = _OPENAI_GPT_VERSION_RE.match(model)
+    if match is None:
+        return None
+    return int(match.group(1)), int(match.group(2) or 0)
+
+
+def _is_openai_reasoning_model(model: str) -> bool:
+    """Return whether `model` is a GPT-5 or later model.
+
+    Every one of them takes `reasoning.effort`, and from GPT-5.6 on they reject
+    `temperature`. The check is on the version number, so a new generation is
+    recognized without a change here; when it was `startswith("gpt-5")`, each
+    GPT-6 turn was sent the `temperature` preset and failed with a 400.
+    """
+    version = _openai_gpt_version(model)
+    return version is not None and version >= (5, 0)
+
+
+def _is_openai_pro(model: str) -> bool:
+    """Return whether `model` is a `-pro` model (`gpt-5.5-pro`, dated or not)."""
+    return re.search(r"-pro(?![a-z])", model) is not None
+
+
 def _openai_supported_efforts(model: str) -> tuple[EffortLabel, ...]:
-    """Return OpenAI reasoning effort levels."""
-    return OPENAI_56_EFFORTS if _has_version(model, "gpt-5.6") else OPENAI_EFFORTS
+    """Return the `reasoning.effort` levels an OpenAI model accepts."""
+    version = _openai_gpt_version(model)
+    if version is None or version < (5, 0):
+        return ()
+    if _is_openai_pro(model):
+        return OPENAI_PRO_EFFORTS
+    if version >= (6, 0):
+        if model.startswith(_OPENAI_GPT6_WITH_NONE):
+            return OPENAI_56_EFFORTS
+        return OPENAI_ALWAYS_REASONING_EFFORTS
+    if version >= (5, 6):
+        return OPENAI_56_EFFORTS
+    if version == (5, 1):
+        return OPENAI_51_EFFORTS
+    return OPENAI_EFFORTS
 
 
 def _openai_default_effort(model: str) -> EffortLabel | None:
-    """Return the OpenAI default reasoning effort when known."""
-    if _has_version(model, "gpt-5.5") or _has_version(model, "gpt-5.6"):
-        return "medium"
-    return None
+    """Return the effort the API uses when none is sent, where observed.
+
+    Read from the `reasoning.effort` the Responses API echoed for a request
+    that set none, on 2026-12-31.
+    """
+    version = _openai_gpt_version(model)
+    if version is None or version < (5, 1):
+        return None
+    if _is_openai_pro(model):
+        return "high" if version >= (5, 5) else "medium"
+    return "medium" if version >= (5, 5) else "none"
 
 
 def _openai_model_params(effort: str) -> dict[str, Any]:
@@ -262,17 +341,21 @@ def _normalize_bedrock_anthropic_model(model: str) -> str | None:
 
 
 def _bedrock_supported_efforts(model: str) -> tuple[EffortLabel, ...]:
-    """Return effort levels for a Bedrock Anthropic model (Opus/Sonnet).
+    """Return effort levels for a Bedrock Anthropic model.
 
     Delegates to the Anthropic version-gated tables so a Bedrock Claude id gets
-    exactly the levels its underlying model accepts. Non-Anthropic and
-    non-reasoning Bedrock ids (e.g. Haiku) yield an empty tuple.
+    exactly the levels its underlying model accepts. Non-Anthropic ids and
+    Claude models without an effort control (Haiku 4.5, Sonnet 4.5) yield an
+    empty tuple.
+
+    This used to stop at Opus and Sonnet, which left Haiku 5.5 and Fable on
+    the `temperature` preset, a parameter those models reject. Bedrock passes
+    `output_config.effort` through and validates it against the model: a
+    request on Sonnet 4.6 with `xhigh` came back "This model does not support
+    effort level 'xhigh'. Supported levels: high, low, max, medium".
     """
     normalized = _normalize_bedrock_anthropic_model(model)
-    if normalized is None or not normalized.startswith(
-        ("claude-opus-", "claude-sonnet-")
-    ):
-        # Effort on Bedrock is only established for Opus and Sonnet.
+    if normalized is None:
         return ()
     return _anthropic_supported_efforts(normalized)
 
@@ -410,14 +493,18 @@ def _classify_reasoning_provider(provider: str, model: str) -> ReasoningProvider
         The registry key for supported reasoning models, or `None` otherwise.
     """
     model_lower = model.lower()
-    if provider == "openai" and model_lower.startswith("gpt-5"):
+    if provider == "openai" and _is_openai_reasoning_model(model_lower):
         return "openai"
     if provider == "anthropic" and _anthropic_supported_efforts(model_lower):
         return "anthropic"
-    if provider in ("bedrock", "bedrock_converse") and _bedrock_supported_efforts(
-        model_lower
-    ):
-        # Only Anthropic Opus/Sonnet on Bedrock have a native effort knob; Haiku
+    # `amazon_bedrock` is what a built `ChatBedrockConverse` reports as its
+    # provider, which is the only source when the session never ran `/model`.
+    if provider in (
+        "bedrock",
+        "bedrock_converse",
+        "amazon_bedrock",
+    ) and _bedrock_supported_efforts(model_lower):
+        # Only Claude models with an effort control are classified; Haiku 4.5
         # and non-Anthropic ids fall through to None (non-reasoning), which no
         # longer caps output (see configurable_model._EFFORT_LEVEL_SETTINGS).
         return "bedrock"
