@@ -281,3 +281,54 @@ class TestRolloverOfASharedFile:
             )
         finally:
             _reset_shared_handler()
+
+
+class TestLogLocation:
+    """The log lives under the bog-agents home, wherever that is."""
+
+    def test_it_follows_the_configured_home(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("BOG_AGENTS_DEBUG_FILE", raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / "elsewhere"))
+
+        assert (
+            _debug_mod._get_log_path()
+            == tmp_path / "elsewhere" / "logs" / "bog_agents.log"
+        )
+
+    def test_the_default_home_is_used_without_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("BOG_AGENTS_DEBUG_FILE", raising=False)
+        monkeypatch.delenv("BOG_AGENTS_HOME", raising=False)
+
+        assert (
+            _debug_mod._get_log_path()
+            == Path.home() / ".bog-agents" / "logs" / "bog_agents.log"
+        )
+
+    def test_an_explicit_file_still_wins(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / "elsewhere"))
+        monkeypatch.setenv("BOG_AGENTS_DEBUG_FILE", str(tmp_path / "mine.log"))
+
+        assert _debug_mod._get_log_path() == tmp_path / "mine.log"
+
+    def test_the_handler_opens_the_file_under_the_configured_home(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _reset_shared_handler()
+        monkeypatch.delenv("BOG_AGENTS_DEBUG_FILE", raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / "elsewhere"))
+        try:
+            handler = _debug_mod._ensure_shared_handler()
+
+            assert handler is not None
+            assert (
+                Path(handler.baseFilename)
+                == tmp_path / "elsewhere" / "logs" / "bog_agents.log"
+            )
+        finally:
+            _reset_shared_handler()

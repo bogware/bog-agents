@@ -3,7 +3,8 @@
 Two tiers of file logging are available:
 
 1. **Always-on** (``WARNING`` and above) — writes to
-   ``~/.bog-agents/logs/bog_agents.log``. Rotated automatically so it
+   ``logs/bog_agents.log`` under the bog-agents home (``~/.bog-agents``, or
+   ``BOG_AGENTS_HOME``). Rotated automatically so it
    never grows unbounded. No env-var needed; this is the default on
    every session so that errors and stack traces are always captured.
 
@@ -23,8 +24,10 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-_LOG_DIR = Path.home() / ".bog-agents" / "logs"
-_DEFAULT_LOG_FILE = _LOG_DIR / "bog_agents.log"
+from bog_agents_cli._env_vars import bog_agents_home
+
+_DEFAULT_LOG_FILE: Path | None = None
+"""Overrides the default log file when set. `None` means `<bog-agents home>/logs/bog_agents.log`."""
 _MAX_LOG_BYTES = 5 * 1024 * 1024  # 5 MB per file
 _BACKUP_COUNT = 3  # keep up to 3 rotated files
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
@@ -79,7 +82,11 @@ def _get_log_path() -> Path:
     override = os.environ.get("BOG_AGENTS_DEBUG_FILE")
     if override:
         return Path(override)
-    return _DEFAULT_LOG_FILE
+    if _DEFAULT_LOG_FILE is not None:
+        return _DEFAULT_LOG_FILE
+    # Resolved when the handler is first needed, not at import, so that
+    # `BOG_AGENTS_HOME` moves the log along with everything else kept there.
+    return bog_agents_home() / "logs" / "bog_agents.log"
 
 
 def _ensure_shared_handler() -> RotatingFileHandler | None:
