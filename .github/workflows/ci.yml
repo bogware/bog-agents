@@ -1,7 +1,7 @@
 # CI: Lint and test SDK, CLI, daemon, and satellites (acp/harbor/daytona), plus
 # a lockfile-drift guard, on push to main and PRs.
 #
-# The two macOS cells run on pushes to main and on manual dispatch, not on PRs:
+# The macOS cells run on pushes to main and on manual dispatch, not on PRs:
 # GitHub regularly fails to assign a hosted macOS arm64 runner ("The job was not
 # acquired by Runner of type hosted"), which cancelled those cells with zero
 # steps on four of five consecutive runs and blocked every merge on a re-run.
