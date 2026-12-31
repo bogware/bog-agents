@@ -7,6 +7,7 @@ import functools
 import hashlib
 import inspect
 import logging
+import posixpath
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal, NotRequired, cast
@@ -877,6 +878,70 @@ def _build_truncated_human_message(message: HumanMessage, file_path: str, conten
     return message.model_copy(update={"content": evicted})
 
 
+PathKind = Literal["dir", "file", "missing", "unknown"]
+
+
+def _listing_key(path: str) -> str:
+    """A path as it is compared against listing entries: forward slashes, no trailing slash."""
+    return path.replace("\\", "/").rstrip("/") or "/"
+
+
+def _parent_of(path: str) -> str:
+    """The directory that would list `path`."""
+    return posixpath.dirname(_listing_key(path)) or "/"
+
+
+def _kind_from_parent_listing(path: str, listing: LsResult) -> PathKind:
+    """Classify `path` from its parent directory's listing.
+
+    A backend answers `ls`, `glob` and `grep` on a path that is not there with
+    an empty result, the same as for an empty directory or a search with no
+    hits. The parent's listing tells the two apart through the protocol every
+    backend already implements.
+
+    Args:
+        path: The path the model asked about.
+        listing: `ls` of `_parent_of(path)`.
+
+    Returns:
+        `dir` / `file` when the parent lists it, `missing` when it does not,
+        and `unknown` when the listing failed, so the caller changes nothing.
+    """
+    if listing.error or listing.entries is None:
+        return "unknown"
+    wanted = _listing_key(path)
+    folded = wanted.casefold()
+    loose: PathKind | None = None
+    for entry in listing.entries:
+        key = _listing_key(str(entry.get("path", "")))
+        kind: PathKind = "dir" if entry.get("is_dir") else "file"
+        if key == wanted:
+            return kind
+        if loose is None and key.casefold() == folded:
+            loose = kind
+    return loose or "missing"
+
+
+def _empty_result_error(tool_name: str, path: str, kind: PathKind) -> str | None:
+    """The error to return in place of an empty `ls` / `glob` / `grep` result, if the path is the reason.
+
+    Args:
+        tool_name: `ls`, `glob` or `grep`.
+        path: The path the model passed.
+        kind: What the parent listing says `path` is.
+
+    Returns:
+        An `Error: ...` string, or `None` when the empty result is the honest answer.
+    """
+    if kind == "missing":
+        return f"Error: '{path}' does not exist. List its parent directory with ls('{_parent_of(path)}') to see what is there."
+    if kind == "file" and tool_name == "ls":
+        return f"Error: '{path}' is a file, not a directory. Use read_file to read it."
+    if kind == "file" and tool_name == "glob":
+        return f"Error: '{path}' is a file, not a directory. Pass a directory as the glob path."
+    return None
+
+
 class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]):
     """Middleware for providing filesystem and optional execution tools to an agent.
 
@@ -1107,6 +1172,37 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
             return f"Error: permission denied for {operation} on {path}"
         return None
 
+    @staticmethod
+    def _empty_reason(backend: Any, tool_name: str, path: str | None) -> str | None:
+        """Explain an empty result when the path, not the content, is the cause (sync).
+
+        Args:
+            backend: The backend the tool call used.
+            tool_name: `ls`, `glob` or `grep`.
+            path: The validated path the model passed, if any.
+
+        Returns:
+            An `Error: ...` string, or `None` to return the empty result as it is.
+        """
+        if path is None or _listing_key(path) == "/":
+            return None
+        try:
+            listing = backend.ls(_parent_of(path))
+        except Exception:
+            return None
+        return _empty_result_error(tool_name, path, _kind_from_parent_listing(path, listing))
+
+    @staticmethod
+    async def _aempty_reason(backend: Any, tool_name: str, path: str | None) -> str | None:
+        """Async twin of `_empty_reason`."""
+        if path is None or _listing_key(path) == "/":
+            return None
+        try:
+            listing = await backend.als(_parent_of(path))
+        except Exception:
+            return None
+        return _empty_result_error(tool_name, path, _kind_from_parent_listing(path, listing))
+
     def _create_ls_tool(self) -> BaseTool:
         """Create the ls (list files) tool."""
         tool_description = self._custom_tool_descriptions.get("ls") or LIST_FILES_TOOL_DESCRIPTION
@@ -1131,7 +1227,10 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                 return f"Error: {e}"
             if (denied := self._denied("read", validated_path)) is not None:
                 return denied
-            return _format(resolved_backend.ls(validated_path))
+            result = resolved_backend.ls(validated_path)
+            if not result.error and not result.entries and (reason := self._empty_reason(resolved_backend, "ls", validated_path)):
+                return reason
+            return _format(result)
 
         async def async_ls(
             runtime: ToolRuntime[None, FilesystemState],
@@ -1145,7 +1244,10 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                 return f"Error: {e}"
             if (denied := self._denied("read", validated_path)) is not None:
                 return denied
-            return _format(await resolved_backend.als(validated_path))
+            result = await resolved_backend.als(validated_path)
+            if not result.error and not result.entries and (reason := await self._aempty_reason(resolved_backend, "ls", validated_path)):
+                return reason
+            return _format(result)
 
         return StructuredTool.from_function(
             name="ls",
@@ -1586,6 +1688,8 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                     result = future.result(timeout=GLOB_TIMEOUT)
                 except concurrent.futures.TimeoutError:
                     return f"Error: glob timed out after {GLOB_TIMEOUT}s. Try a more specific pattern or a narrower path."
+            if not result.error and not result.matches and (reason := self._empty_reason(resolved_backend, "glob", validated_path)):
+                return reason
             return _format(result)
 
         async def async_glob(
@@ -1608,6 +1712,8 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                 )
             except TimeoutError:
                 return f"Error: glob timed out after {GLOB_TIMEOUT}s. Try a more specific pattern or a narrower path."
+            if not result.error and not result.matches and (reason := await self._aempty_reason(resolved_backend, "glob", validated_path)):
+                return reason
             return _format(result)
 
         return StructuredTool.from_function(
@@ -1686,7 +1792,10 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                     return f"Error: {e}"
                 if (denied := self._denied("read", path)) is not None:
                     return denied
-            return _format(resolved_backend.grep(pattern, path=path, glob=glob), pattern, output_mode)
+            result = resolved_backend.grep(pattern, path=path, glob=glob)
+            if not result.error and not result.matches and (reason := self._empty_reason(resolved_backend, "grep", path)):
+                return reason
+            return _format(result, pattern, output_mode)
 
         async def async_grep(
             pattern: Annotated[str, "Text pattern to search for (literal string, not regex)."],
@@ -1707,7 +1816,10 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                     return f"Error: {e}"
                 if (denied := self._denied("read", path)) is not None:
                     return denied
-            return _format(await resolved_backend.agrep(pattern, path=path, glob=glob), pattern, output_mode)
+            result = await resolved_backend.agrep(pattern, path=path, glob=glob)
+            if not result.error and not result.matches and (reason := await self._aempty_reason(resolved_backend, "grep", path)):
+                return reason
+            return _format(result, pattern, output_mode)
 
         return StructuredTool.from_function(
             name="grep",
