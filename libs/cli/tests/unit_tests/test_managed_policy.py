@@ -115,6 +115,27 @@ class TestLoading:
             is None
         )
 
+    @pytest.mark.parametrize("pinned", ["not base64 at all", "QUJD"])
+    def test_a_mistyped_pinned_key_rejects_the_policy(
+        self, tmp_path: Path, pinned: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Rejected and logged like any unverifiable document, not raised at the caller."""
+        document, _ = _signed(tmp_path)
+        source = tmp_path / "policy.json"
+        source.write_text(json.dumps(document), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="not a usable Ed25519 key"):
+            mp.verify_document(document, public_key_b64=pinned)
+
+        with caplog.at_level("WARNING"):
+            policy = mp.load_managed_policy(
+                source=str(source), public_key_b64=pinned, cache_dir=tmp_path / "cfg"
+            )
+
+        assert policy is None
+        assert "managed policy REJECTED" in caplog.text
+        assert not (tmp_path / "cfg" / mp.CACHE_NAME).exists()
+
     def test_unsigned_path_is_accepted_but_url_needs_a_key(
         self, tmp_path: Path
     ) -> None:
