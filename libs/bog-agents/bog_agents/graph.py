@@ -157,6 +157,31 @@ def _fork_system_prompt(system_prompt: Any, profile: Any) -> str | SystemMessage
     return _assemble_prompt_parts(parts)
 
 
+def _todo_list_middleware(profile: Any) -> TodoListMiddleware:
+    """The todo-list middleware with the profile's `write_todos` guidance and description applied.
+
+    Args:
+        profile: The `HarnessProfile` of the stack being assembled.
+
+    Returns:
+        A `TodoListMiddleware` carrying the stock texts wherever the profile sets none.
+    """
+    kwargs: dict[str, str] = {}
+    prompt = profile.middleware_prompt_overrides.get("TodoListMiddleware")
+    if prompt is not None:
+        kwargs["system_prompt"] = prompt
+    description = profile.tool_description_overrides.get("write_todos")
+    if description is not None:
+        kwargs["tool_description"] = description
+    return TodoListMiddleware(**kwargs)
+
+
+def _subagent_prompt_kwargs(profile: Any) -> dict[str, str]:
+    """`SubAgentMiddleware` keyword arguments for the profile's `task` guidance (empty keeps the stock section)."""
+    prompt = profile.middleware_prompt_overrides.get("SubAgentMiddleware")
+    return {} if prompt is None else {"system_prompt": prompt}
+
+
 def _assemble_prompt_parts(parts: list[str | SystemMessage]) -> str | SystemMessage:
     r"""Join prompt parts into a single `str` or `SystemMessage`.
 
@@ -854,7 +879,7 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
 
             # Build middleware: base stack + skills (if specified) + user's middleware
             subagent_middleware: list[AgentMiddleware[Any, Any, Any]] = [
-                TodoListMiddleware(),
+                _todo_list_middleware(_subagent_profile),
                 FilesystemMiddleware(
                     backend=backend,
                     custom_tool_descriptions=_subagent_profile.tool_description_overrides,
@@ -949,7 +974,7 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
     all_subagents: list[SubAgent | CompiledSubAgent]
     if gp_profile.enabled is not False and not _user_has_gp:
         gp_middleware: list[AgentMiddleware[Any, Any, Any]] = [
-            TodoListMiddleware(),
+            _todo_list_middleware(_profile),
             # `_permissions` lets the filesystem tools filter deny'd paths out of ls/glob/grep
             # *results* -- the FilesystemPermissionsMiddleware below only guards the tool's path
             # argument, which a pathless grep/ls/glob would otherwise bypass entirely.
@@ -1053,7 +1078,7 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
 
     # Build main agent middleware stack
     agents_middleware: list[AgentMiddleware[Any, Any, Any]] = [
-        TodoListMiddleware(),
+        _todo_list_middleware(_profile),
     ]
     # Skills is appended before ``user_middleware`` (i.e. the convenience kwarg
     # wins position), so when the user also passes their own SkillsMiddleware we
@@ -1522,6 +1547,7 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
                 # built-in template.
                 task_description=_profile.tool_description_overrides.get("task"),
                 cost_ledger=cost_ledger,
+                **_subagent_prompt_kwargs(_profile),
             )
         )
     if not user_supplied_summarization:

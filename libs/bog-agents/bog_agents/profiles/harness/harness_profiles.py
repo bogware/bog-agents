@@ -284,6 +284,17 @@ class HarnessProfileConfig:
     tool_description_overrides: Mapping[str, str] = field(default_factory=dict)
     """Per-tool description replacements keyed by tool name."""
 
+    middleware_prompt_overrides: Mapping[str, str] = field(default_factory=dict)
+    """System-prompt section replacements keyed by middleware name.
+
+    Each built-in middleware named here contributes the given text instead of
+    its stock section: `TodoListMiddleware` (the `write_todos` guidance) and
+    `SubAgentMiddleware` (the `task` guidance). Tool descriptions are separate:
+    use `tool_description_overrides` (`write_todos` and `task` are both
+    honoured there). Any other key raises `ValueError` at construction, so a
+    misspelt name is never silently ignored.
+    """
+
     excluded_tools: frozenset[str] = frozenset()
     """Tool names to remove from the tool set for this profile."""
 
@@ -332,6 +343,13 @@ class HarnessProfileConfig:
                 "tool_description_overrides",
                 MappingProxyType(dict(self.tool_description_overrides)),
             )
+        _validate_middleware_prompt_overrides(self.middleware_prompt_overrides)
+        if not isinstance(self.middleware_prompt_overrides, MappingProxyType):
+            object.__setattr__(
+                self,
+                "middleware_prompt_overrides",
+                MappingProxyType(dict(self.middleware_prompt_overrides)),
+            )
         scaffolding_violations: list[str] = []
         for entry in self.excluded_middleware:
             _validate_config_middleware_string(entry, "excluded_middleware")
@@ -364,6 +382,11 @@ class HarnessProfileConfig:
             out["tool_description_overrides"] = _coerce_str_mapping(
                 dict(self.tool_description_overrides),
                 "tool_description_overrides",
+            )
+        if self.middleware_prompt_overrides:
+            out["middleware_prompt_overrides"] = _coerce_str_mapping(
+                dict(self.middleware_prompt_overrides),
+                "middleware_prompt_overrides",
             )
         if self.excluded_tools:
             out["excluded_tools"] = sorted(self.excluded_tools)
@@ -404,6 +427,7 @@ class HarnessProfileConfig:
             base_system_prompt=_coerce_str_or_none(data.get("base_system_prompt"), "base_system_prompt"),
             system_prompt_suffix=_coerce_str_or_none(data.get("system_prompt_suffix"), "system_prompt_suffix"),
             tool_description_overrides=_coerce_str_mapping(data.get("tool_description_overrides"), "tool_description_overrides"),
+            middleware_prompt_overrides=_coerce_str_mapping(data.get("middleware_prompt_overrides"), "middleware_prompt_overrides"),
             excluded_tools=_coerce_frozen_strset(data.get("excluded_tools"), "excluded_tools"),
             excluded_middleware=_coerce_frozen_strset(data.get("excluded_middleware"), "excluded_middleware"),
             general_purpose_subagent=_coerce_general_purpose_subagent(data.get("general_purpose_subagent")),
@@ -436,6 +460,7 @@ class HarnessProfileConfig:
             base_system_prompt=self.base_system_prompt,
             system_prompt_suffix=self.system_prompt_suffix,
             tool_description_overrides=self.tool_description_overrides,
+            middleware_prompt_overrides=self.middleware_prompt_overrides,
             excluded_tools=self.excluded_tools,
             excluded_middleware=frozenset(self.excluded_middleware),
             general_purpose_subagent=self.general_purpose_subagent,
@@ -478,6 +503,10 @@ class HarnessProfileConfig:
             tool_description_overrides=_coerce_str_mapping(
                 dict(profile.tool_description_overrides),
                 "tool_description_overrides",
+            ),
+            middleware_prompt_overrides=_coerce_str_mapping(
+                dict(profile.middleware_prompt_overrides),
+                "middleware_prompt_overrides",
             ),
             excluded_tools=profile.excluded_tools,
             excluded_middleware=frozenset(_serialize_runtime_excluded_middleware_entry(entry) for entry in profile.excluded_middleware),
@@ -616,6 +645,17 @@ class HarnessProfile:
         subagents exist — making the tool much less useful. Include the
         placeholder in any `"task"` override, e.g.
         `"My custom instructions.\\n\\n{available_agents}"`.
+    """
+
+    middleware_prompt_overrides: Mapping[str, str] = field(default_factory=dict)
+    """System-prompt section replacements keyed by middleware name.
+
+    Each built-in middleware named here contributes the given text instead of
+    its stock section: `TodoListMiddleware` (the `write_todos` guidance) and
+    `SubAgentMiddleware` (the `task` guidance). Tool descriptions are separate:
+    use `tool_description_overrides` (`write_todos` and `task` are both
+    honoured there). Any other key raises `ValueError` at construction, so a
+    misspelt name is never silently ignored.
     """
 
     excluded_tools: frozenset[str] = frozenset()
@@ -759,6 +799,13 @@ class HarnessProfile:
                 "tool_description_overrides",
                 MappingProxyType(dict(self.tool_description_overrides)),
             )
+        _validate_middleware_prompt_overrides(self.middleware_prompt_overrides)
+        if not isinstance(self.middleware_prompt_overrides, MappingProxyType):
+            object.__setattr__(
+                self,
+                "middleware_prompt_overrides",
+                MappingProxyType(dict(self.middleware_prompt_overrides)),
+            )
         extra = self.extra_middleware
         if not callable(extra) and not isinstance(extra, tuple):
             object.__setattr__(self, "extra_middleware", tuple(extra))
@@ -822,6 +869,28 @@ def _coerce_str_or_none(value: object, field_name: str) -> str | None:
         return value
     msg = f"`{field_name}` must be str or None, got {type(value).__name__}"
     raise TypeError(msg)
+
+
+PROMPT_OVERRIDE_MIDDLEWARE: frozenset[str] = frozenset({"TodoListMiddleware", "SubAgentMiddleware"})
+"""Middleware names `middleware_prompt_overrides` may replace the system-prompt section of."""
+
+
+def _validate_middleware_prompt_overrides(overrides: object) -> None:
+    """Reject a `middleware_prompt_overrides` key that no assembly site honours.
+
+    Args:
+        overrides: The mapping as given to the profile; a non-mapping is left
+            for the type coercion in `from_dict` to report.
+
+    Raises:
+        ValueError: If a key is not one of `PROMPT_OVERRIDE_MIDDLEWARE`.
+    """
+    if not isinstance(overrides, Mapping):
+        return
+    unknown = sorted(str(key) for key in overrides if key not in PROMPT_OVERRIDE_MIDDLEWARE)
+    if unknown:
+        msg = f"`middleware_prompt_overrides` has no hook for {unknown}; supported middleware names are {sorted(PROMPT_OVERRIDE_MIDDLEWARE)}"
+        raise ValueError(msg)
 
 
 def _coerce_str_mapping(value: object, field_name: str) -> dict[str, str]:
@@ -1236,6 +1305,8 @@ def _merge_profiles(base: HarnessProfile, override: HarnessProfile) -> HarnessPr
     profile overrides `"ls"`, and the merged profile keeps both overrides; if
     both define `"task"`, the exact-model value wins.
 
+    Middleware prompt overrides merge the same way, per middleware name.
+
     Excluded-tool sets are unioned. For example, `{"execute"}` plus
     `{"grep"}` becomes `{"execute", "grep"}` in the merged profile.
 
@@ -1268,6 +1339,10 @@ def _merge_profiles(base: HarnessProfile, override: HarnessProfile) -> HarnessPr
         tool_description_overrides={
             **base.tool_description_overrides,
             **override.tool_description_overrides,
+        },
+        middleware_prompt_overrides={
+            **base.middleware_prompt_overrides,
+            **override.middleware_prompt_overrides,
         },
         excluded_tools=base.excluded_tools | override.excluded_tools,
         excluded_middleware=base.excluded_middleware | override.excluded_middleware,
