@@ -21,8 +21,24 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from bog_agents_cli.app import BogAgentsApp
 from bog_agents_cli.widgets.messages import AppMessage, ErrorMessage
+
+
+@pytest.fixture(autouse=True)
+def _no_session_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test with no session model, as a fresh process has.
+
+    `/butcher`, `/team run` and `/best-of-n` go through the cost pre-flight,
+    which asks for confirmation instead of starting when the session model is
+    priced high enough. `settings.model_name` is process-wide, so a model left
+    behind by an earlier test in the same worker decided whether these started.
+    """
+    from bog_agents_cli.config import settings
+
+    monkeypatch.setattr(settings, "model_name", None)
 
 
 def _messages_containing(app: BogAgentsApp, text: str) -> list[AppMessage]:
