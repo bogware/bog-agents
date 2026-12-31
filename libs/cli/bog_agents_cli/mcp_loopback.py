@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
+import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Literal, Self
@@ -27,6 +28,25 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _BIND_HOST = "127.0.0.1"
+
+
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    """`ThreadingHTTPServer` that binds without a reverse DNS lookup.
+
+    The stdlib server sets `server_name` from `socket.getfqdn(host)` when it
+    binds. For `127.0.0.1` that is a reverse lookup nothing here uses, and on
+    macOS it can stall for tens of seconds, which held up `/mcp login` before
+    the browser opened.
+    """
+
+    def server_bind(self) -> None:
+        """Bind the socket and record the address as given."""
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
+
 # Advertise the literal loopback IP (not `localhost`): on a dual-stack host
 # `localhost` can resolve to `::1` first, so the browser callback would hit IPv6
 # and fail to reach the IPv4-bound server. RFC 8252 s7.3 recommends `127.0.0.1`.
@@ -86,7 +106,7 @@ class LoopbackCallbackServer:
     def __init__(self, *, port: int = 0) -> None:
         """Bind the callback server and begin serving in a background thread.
 
-        Propagates `OSError` from the underlying `ThreadingHTTPServer` when the
+        Propagates `OSError` from the underlying `LoopbackHTTPServer` when the
         socket cannot be bound (e.g. the requested port is in use).
 
         Args:
@@ -111,7 +131,7 @@ class LoopbackCallbackServer:
             ) -> None:
                 del format, args
 
-        self._server = ThreadingHTTPServer((_BIND_HOST, port), _Handler)
+        self._server = LoopbackHTTPServer((_BIND_HOST, port), _Handler)
         self._port = self._server.server_address[1]
         self.redirect_uri = f"http://{_URI_HOST}:{self._port}{_CALLBACK_PATH}"
         self._thread = threading.Thread(
