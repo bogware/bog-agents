@@ -93,3 +93,25 @@ def test_format_sessions_table(tmp_path: Path) -> None:
     assert "review-pr" in lines[1] and "busy" in lines[1] and "5s" in lines[1]
     assert "bbb222" in lines[2] and "3h" in lines[2]
     assert reg.format_sessions([]) == "No live sessions on this machine."
+
+
+def test_pid_alive_is_false_for_a_child_that_has_exited() -> None:
+    import subprocess
+    import sys
+
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait(timeout=60)
+
+    assert reg.pid_alive(child.pid) is False
+
+
+def test_pid_alive_for_a_process_this_user_may_not_open() -> None:
+    """Refused access means the process exists: another user's, or a protected system process."""
+    import sys
+
+    if sys.platform != "win32":
+        import pytest
+
+        pytest.skip("the System process (pid 4) is a Windows fixture")
+
+    assert reg.pid_alive(4) is True

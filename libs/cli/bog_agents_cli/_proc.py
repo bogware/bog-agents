@@ -9,7 +9,10 @@ On Windows, `os.kill(pid, 0)` for a dead PID can raise a generic
 `OSError [WinError 87] "The parameter is incorrect"` *and* CPython
 sometimes propagates this as a `SystemError: returned a result with
 an exception set` — a known C-level quirk we hit during pass-2
-validation. The robust answer on Windows is to ask `tasklist` directly.
+validation. It also *terminates* a live process. The answer on Windows
+comes from the SDK's `pid_alive`, which asks the kernel through
+`OpenProcess`; spawning `tasklist` for it took about 200 ms a call, on
+every agent build whenever a daemon pid file existed.
 
 `signal.SIGKILL` doesn't exist on Windows either, so the kill helper
 falls back to TerminateProcess via `os.kill(pid, signal.SIGTERM)` (which
@@ -22,13 +25,9 @@ from __future__ import annotations
 import logging
 import os
 import signal
-import subprocess  # noqa: S404
 import sys
-from typing import Final
 
 logger = logging.getLogger(__name__)
-
-_TASKLIST_TIMEOUT_SECS: Final[int] = 3
 
 
 def is_running(pid: int) -> bool:
@@ -48,16 +47,12 @@ def is_running(pid: int) -> bool:
 
     if sys.platform == "win32":
         try:
-            result = subprocess.run(  # noqa: S603
-                ["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
-                capture_output=True,
-                text=True,
-                timeout=_TASKLIST_TIMEOUT_SECS,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError):
+            from bog_agents.session_registry import pid_alive
+
+            return pid_alive(pid)
+        except Exception:
+            logger.debug("could not ask whether pid %s is alive", pid, exc_info=True)
             return False
-        return f'"{pid}"' in (result.stdout or "")
 
     try:
         os.kill(pid, 0)
