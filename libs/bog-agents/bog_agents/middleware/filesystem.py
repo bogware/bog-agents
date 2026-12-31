@@ -67,6 +67,7 @@ from bog_agents.middleware.permissions import (
     apply_permissions_to_grep_result,
     apply_permissions_to_ls_result,
 )
+from bog_agents.tools.arg_aliases import canonicalize_response
 
 EMPTY_CONTENT_WARNING = "System reminder: File exists but has empty contents"
 GLOB_TIMEOUT = 20.0  # seconds
@@ -1754,7 +1755,15 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                     "latest version, or omit the timeout parameter."
                 )
             try:
-                result = executable.execute(command, timeout=timeout) if timeout is not None else executable.execute(command)
+                try:
+                    result = executable.execute(command, timeout=timeout) if timeout is not None else executable.execute(command)
+                except ValueError as e:
+                    if timeout != 0 or "timeout" not in str(e).lower():
+                        raise
+                    # This tool's description offers 0 for "no timeout". A backend
+                    # without that mode refuses it before running anything; run
+                    # with its default rather than fail a call made as documented.
+                    result = executable.execute(command)
             except NotImplementedError as e:
                 # Handle case where execute() exists but raises NotImplementedError
                 return f"Error: Execution not available. {e}"
@@ -1816,7 +1825,13 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
                     "latest version, or omit the timeout parameter."
                 )
             try:
-                result = await executable.aexecute(command, timeout=timeout) if timeout is not None else await executable.aexecute(command)
+                try:
+                    result = await executable.aexecute(command, timeout=timeout) if timeout is not None else await executable.aexecute(command)
+                except ValueError as e:
+                    if timeout != 0 or "timeout" not in str(e).lower():
+                        raise
+                    # See sync_execute: 0 is documented, so fall back to the backend's default.
+                    result = await executable.aexecute(command)
             except NotImplementedError as e:
                 # Handle case where execute() exists but raises NotImplementedError
                 return f"Error: Execution not available. {e}"
@@ -2080,7 +2095,7 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
         evicted = self._evict_human_messages(request)
         if evicted is not None:
             request = request.override(messages=evicted)
-        return handler(request)
+        return canonicalize_response(handler(request))
 
     async def awrap_model_call(
         self,
@@ -2100,7 +2115,7 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
         evicted = await self._aevict_human_messages(request)
         if evicted is not None:
             request = request.override(messages=evicted)
-        return await handler(request)
+        return canonicalize_response(await handler(request))
 
     def _guard_parallel_writes(self, state: AgentState[Any]) -> dict[str, Any] | None:
         """Reject conflicting parallel file mutations in the latest model response.
