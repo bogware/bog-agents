@@ -11,6 +11,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
+from bog_agents.git_env import hardened_git_env
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 from pydantic import ValidationError
@@ -195,11 +196,23 @@ class TestBuildStreamConfig:
 
 
 class TestGetGitBranch:
-    """Tests for `_get_git_branch` caching."""
+    """Tests for `_get_git_branch` caching.
+
+    Two things these tests replace are shared by the whole process, so each is
+    kept out of reach of everything else:
+
+    - The clock. A test swaps the `time` name inside `git_branch` only.
+      Patching `time.monotonic` itself replaces the process-wide clock, and any
+      other thread that reads it uses up one of the two values a test provides.
+    - `subprocess.run`. `hardened_git_env` reads the user's git config once per
+      process, through `subprocess.run`. Read here first, that lookup is neither
+      counted as a branch lookup nor answered by a test's fake result.
+    """
 
     def setup_method(self) -> None:
-        """Clear the git-branch cache between tests."""
+        """Clear the git-branch cache and read the git config before patching."""
         textual_adapter._git_branch_cache.clear()
+        hardened_git_env()
 
     def test_reuses_cached_branch_for_same_working_directory(self) -> None:
         """Repeated lookups in one repo should only spawn `git` once."""
@@ -230,8 +243,8 @@ class TestGetGitBranch:
                 return_value=Path("/tmp/repo"),
             ),
             patch(
-                "bog_agents_cli.textual_adapter.time.monotonic",
-                side_effect=lambda: next(clock),
+                "bog_agents_cli.git_branch.time",
+                SimpleNamespace(monotonic=lambda: next(clock)),
             ),
             patch("subprocess.run", return_value=result) as mock_run,
         ):
@@ -256,8 +269,8 @@ class TestGetGitBranch:
                 return_value=Path("/tmp/repo"),
             ),
             patch(
-                "bog_agents_cli.textual_adapter.time.monotonic",
-                side_effect=lambda: next(clock),
+                "bog_agents_cli.git_branch.time",
+                SimpleNamespace(monotonic=lambda: next(clock)),
             ),
             patch("subprocess.run", side_effect=results) as mock_run,
         ):
@@ -281,8 +294,8 @@ class TestGetGitBranch:
                 return_value=Path("/tmp/repo"),
             ),
             patch(
-                "bog_agents_cli.textual_adapter.time.monotonic",
-                side_effect=lambda: next(clock),
+                "bog_agents_cli.git_branch.time",
+                SimpleNamespace(monotonic=lambda: next(clock)),
             ),
             patch("subprocess.run", side_effect=results) as mock_run,
         ):
