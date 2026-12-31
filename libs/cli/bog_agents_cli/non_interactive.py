@@ -1026,6 +1026,42 @@ def _stats_payload(stats: SessionStats, wall_time: float) -> dict[str, Any]:
     }
 
 
+def _daily_ceiling_refusal(console: Console, *, quiet: bool) -> bool:
+    """Apply the daily spend ceiling to a headless run.
+
+    The ceiling (`cost.daily_ceiling_usd`) is one cap for the user, whichever
+    surface spends: the TUI checks it before every turn, and a `-p` / `-n` run
+    is one turn. A failure to read the caps or the ledger never blocks a run.
+
+    Args:
+        console: Console for the refusal or the approaching-the-ceiling note.
+        quiet: Suppress the note (a refusal is always printed).
+
+    Returns:
+        `True` when today's spend has reached the ceiling and the run must not start.
+    """
+    try:
+        from bog_agents_cli.cost_controller import daily_gate
+
+        blocked, note = daily_gate(cwd=Path.cwd())
+    except Exception:
+        logger.debug("cost: daily gate failed; run allowed", exc_info=True)
+        return False
+    if note and (blocked or not quiet):
+        console.print(Text(note, style="bold red" if blocked else "yellow"))
+    return blocked
+
+
+def _record_run_spend(stats: SessionStats) -> None:
+    """Add a headless run's spend to the durable ledger, as the TUI does per turn."""
+    try:
+        from bog_agents_cli.cost_controller import record_turn_spend
+
+        record_turn_spend(stats, cwd=Path.cwd())
+    except Exception:
+        logger.debug("cost: could not record the run's spend", exc_info=True)
+
+
 async def _run_agent_loop(
     agent: Any,  # noqa: ANN401
     message: str,
@@ -1075,32 +1111,38 @@ async def _run_agent_loop(
 
     start_time = time.monotonic()
 
-    # Initial stream
-    await _stream_agent(agent, stream_input, config, state, console, file_op_tracker)
-
-    # Handle HITL interrupts
-    iterations = 0
-    while state.interrupt_occurred:
-        iterations += 1
-        if iterations > _MAX_HITL_ITERATIONS:
-            msg = (
-                f"Exceeded {_MAX_HITL_ITERATIONS} HITL interrupt rounds. "
-                "The agent may be stuck retrying rejected commands."
-            )
-            raise HITLIterationLimitError(msg)
-        state.interrupt_occurred = False
-        state.hitl_response.clear()
-        _process_hitl_interrupts(state, console)
-        # Merge in any fail-closed rejects staged for malformed interrupts.
-        # These are held out of `hitl_response` (which was just cleared) so
-        # they survive to here; deliver them exactly once, then clear so a
-        # subsequent resume round doesn't re-send a stale reject.
-        state.hitl_response.update(state.malformed_rejects)
-        state.malformed_rejects.clear()
-        stream_input = Command(resume=state.hitl_response)
+    try:
+        # Initial stream
         await _stream_agent(
             agent, stream_input, config, state, console, file_op_tracker
         )
+
+        # Handle HITL interrupts
+        iterations = 0
+        while state.interrupt_occurred:
+            iterations += 1
+            if iterations > _MAX_HITL_ITERATIONS:
+                msg = (
+                    f"Exceeded {_MAX_HITL_ITERATIONS} HITL interrupt rounds. "
+                    "The agent may be stuck retrying rejected commands."
+                )
+                raise HITLIterationLimitError(msg)
+            state.interrupt_occurred = False
+            state.hitl_response.clear()
+            _process_hitl_interrupts(state, console)
+            # Merge in any fail-closed rejects staged for malformed interrupts.
+            # These are held out of `hitl_response` (which was just cleared) so
+            # they survive to here; deliver them exactly once, then clear so a
+            # subsequent resume round doesn't re-send a stale reject.
+            state.hitl_response.update(state.malformed_rejects)
+            state.malformed_rejects.clear()
+            stream_input = Command(resume=state.hitl_response)
+            await _stream_agent(
+                agent, stream_input, config, state, console, file_op_tracker
+            )
+    finally:
+        # A run that fails or is interrupted has still spent what it spent.
+        _record_run_spend(state.stats)
 
     wall_time = time.monotonic() - start_time
     _flush_pending_tool_calls(state)
@@ -1387,6 +1429,9 @@ async def run_non_interactive(
                     style="dim",
                 )
             )
+
+    if _daily_ceiling_refusal(console, quiet=quiet):
+        return 2
 
     try:
         result = create_model(
