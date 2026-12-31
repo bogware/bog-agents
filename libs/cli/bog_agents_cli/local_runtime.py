@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import json
 import logging
+import socket
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 if TYPE_CHECKING:
@@ -26,6 +28,92 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+
+IPV4_LOOPBACK = "127.0.0.1"
+
+LOOPBACK_PROBE_SECONDS = 0.25
+"""How long to wait for `127.0.0.1` to accept before leaving a `localhost` URL as written."""
+
+_ipv4_loopback_ports: set[int] = set()
+"""Ports already seen accepting on `127.0.0.1` in this process."""
+
+
+def ipv4_loopback_url(url: str) -> str | None:
+    """Spell a `localhost` URL with the IPv4 loopback address.
+
+    Args:
+        url: A base URL.
+
+    Returns:
+        The same URL with `127.0.0.1` for the host, or `None` when the URL is
+        not plain `http` to exactly `localhost` (a certificate is issued to a
+        name, so `https` is never rewritten; neither is a URL with credentials).
+    """
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if (
+        parts.scheme != "http"
+        or (parts.hostname or "").lower() != "localhost"
+        or "@" in parts.netloc
+    ):
+        return None
+    netloc = IPV4_LOOPBACK if port is None else f"{IPV4_LOOPBACK}:{port}"
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def _ipv4_loopback_accepts(port: int) -> bool:
+    """Whether something is listening on `127.0.0.1:<port>` right now."""
+    try:
+        socket.create_connection(
+            (IPV4_LOOPBACK, port), timeout=LOOPBACK_PROBE_SECONDS
+        ).close()
+    except (
+        Exception
+    ):  # refused, timed out, sockets unavailable: all mean "leave the URL alone"
+        return False
+    return True
+
+
+def prefer_ipv4_loopback(
+    url: str, *, accepts: Callable[[int], bool] = _ipv4_loopback_accepts
+) -> str:
+    """Use `127.0.0.1` for a `localhost` server that answers there.
+
+    `localhost` resolves to `::1` first on a dual-stack machine, and the local
+    runtimes listen on IPv4 only. On Windows the refused IPv6 attempt takes two
+    seconds before the IPv4 one is tried, and every new connection pays it:
+    measured on one machine, a one-shot through an OpenAI-compatible server
+    took 24 s with `localhost` and 8 s with `127.0.0.1`.
+
+    The URL changes only after `127.0.0.1` has accepted a connection on that
+    port, so a server that listens on IPv6 alone, or is not running yet, keeps
+    the address the user wrote.
+
+    Args:
+        url: A base URL from config or the environment.
+        accepts: Reports whether `127.0.0.1:<port>` accepts a connection.
+
+    Returns:
+        The URL to connect to.
+    """
+    candidate = ipv4_loopback_url(url)
+    if candidate is None:
+        return url
+    port = urlsplit(candidate).port or 80
+    if port not in _ipv4_loopback_ports:
+        try:
+            listening = accepts(port)
+        except Exception:
+            logger.debug("loopback probe failed for port %s", port, exc_info=True)
+            listening = False
+        if not listening:
+            return url
+        _ipv4_loopback_ports.add(port)
+    return candidate
+
 
 LEAN_PROFILE = "lean"
 

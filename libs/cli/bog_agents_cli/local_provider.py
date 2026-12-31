@@ -24,7 +24,7 @@ import os
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
-from bog_agents_cli import _env_vars, local_openai
+from bog_agents_cli import _env_vars, local_openai, local_runtime
 from bog_agents_cli.local_openai import AUTO_MODEL, LOCAL_PROVIDER, PLACEHOLDER_API_KEY
 
 if TYPE_CHECKING:
@@ -71,7 +71,7 @@ def configured_base_url(provider: str, configured: str | None = None) -> str | N
         raw = os.environ.get(_env_vars.LOCAL_BASE_URL)
     if not raw or not raw.strip():
         return None
-    return local_openai.normalize_base_url(raw)
+    return local_runtime.prefer_ipv4_loopback(local_openai.normalize_base_url(raw))
 
 
 def resolve_base_url(provider: str, configured: str | None = None) -> str:

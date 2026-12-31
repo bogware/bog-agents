@@ -299,7 +299,11 @@ def _dedupe_preserving_order(items: Sequence[str]) -> tuple[str, ...]:
 
 def _fetch_ollama_models_via_http() -> tuple[str, ...]:
     """Read the local Ollama model list from the daemon HTTP API."""
-    base_url = _normalize_ollama_host(os.environ.get("OLLAMA_HOST"))
+    from bog_agents_cli.local_runtime import prefer_ipv4_loopback
+
+    base_url = prefer_ipv4_loopback(
+        _normalize_ollama_host(os.environ.get("OLLAMA_HOST"))
+    )
     try:
         with urlopen(f"{base_url}/api/tags", timeout=1.5) as response:
             payload = json.loads(response.read().decode("utf-8"))

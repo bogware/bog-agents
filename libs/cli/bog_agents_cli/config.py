@@ -2216,8 +2216,19 @@ def _get_provider_kwargs(
     for middleware_key in ("thinking_enabled", "thinking_budget_tokens"):
         result.pop(middleware_key, None)
     base_url = config.get_base_url(provider)
+    if (
+        not base_url
+        and provider == "ollama"
+        and os.environ.get("OLLAMA_HOST", "").strip()
+    ):
+        # Named here only so a `localhost` host gets the same treatment as a configured one.
+        from bog_agents_cli.provider_catalog import _normalize_ollama_host
+
+        env_url = _normalize_ollama_host(os.environ.get("OLLAMA_HOST"))
+        preferred = _loopback_base_url(env_url)
+        base_url = preferred if preferred != env_url else None
     if base_url:
-        result["base_url"] = base_url
+        result["base_url"] = _loopback_base_url(base_url)
     try:  # ROADMAP #50: a managed provider lock pins the gateway, whatever config.toml says
         from bog_agents_cli.managed_policy import active_policy
 
@@ -2509,6 +2520,17 @@ def _create_openai_compatible_model(
         raise ModelConfigError(msg) from e
 
 
+def _loopback_base_url(base_url: str) -> str:
+    """`base_url` with `localhost` spelled `127.0.0.1` when a server answers there; never raises."""
+    try:
+        from bog_agents_cli.local_runtime import prefer_ipv4_loopback
+
+        return prefer_ipv4_loopback(base_url)
+    except Exception:
+        logger.debug("loopback address check skipped for %s", base_url, exc_info=True)
+        return base_url
+
+
 def _local_served_window(
     model: BaseChatModel, provider: str, model_name: str
 ) -> Any | None:  # noqa: ANN401 - a `ContextWindow`
@@ -2521,7 +2543,9 @@ def _local_served_window(
         base_url = getattr(model, "base_url", None) or _normalize_ollama_host(
             os.environ.get("OLLAMA_HOST")
         )
-        info = local_runtime.fetch_ollama_show(model_name, base_url)
+        info = local_runtime.fetch_ollama_show(
+            model_name, local_runtime.prefer_ipv4_loopback(str(base_url))
+        )
         return local_runtime.resolve_ollama_window(
             info, num_ctx=getattr(model, "num_ctx", None)
         )
