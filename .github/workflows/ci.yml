@@ -22,6 +22,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      standalone:
+        description: "Also build the standalone Windows bundle (about 30-40 minutes)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -98,6 +103,35 @@ jobs:
 
   # macOS covers the launchd / seatbelt / PTY code paths. Two cells keep the
   # queue short on the smaller hosted macOS pool. Not on PRs: see the header.
+  windows-standalone:
+    # The release workflow's bundle build, runnable by hand on any branch
+    # (Actions > CI > Run workflow > standalone). It is too slow for every PR,
+    # and before this job the only place it ran was a release, after PyPI had
+    # already been published. Run it for a change under `packaging/` or to the
+    # CLI's dependency set. Keep the two build steps identical to release.yml.
+    if: github.event_name == 'workflow_dispatch' && inputs.standalone
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install the CLI with every provider extra
+        working-directory: libs/cli
+        run: uv sync --extra all-providers
+      - name: Build standalone bundle
+        working-directory: libs/cli
+        run: uv run --with pyinstaller python ../../packaging/pyinstaller/build.py --dist ../../dist/standalone --work ../../build/pyinstaller
+      - uses: actions/upload-artifact@v7
+        with:
+          name: standalone-windows-ci
+          path: |
+            dist/standalone/*.zip
+            dist/standalone/*.sha256
+          if-no-files-found: error
+          retention-days: 3
+
   test-macos:
     # No `name:` on purpose: a job skipped by its `if` is listed under its raw
     # name, and an unexpanded matrix expression would show on every PR.
