@@ -146,6 +146,29 @@ def _configured_fallbacks() -> list[str]:
 _LOCAL_MODEL_ATTEMPTS = 3
 """Tries per model call on a local runtime (one call plus two retries)."""
 
+_HOSTED_MODEL_ATTEMPTS = 3
+"""Tries per model call on a hosted API whose client does not retry by itself."""
+
+_HOSTED_RETRY_MAX_WAIT_S = 20.0
+"""Longest single wait before a retry; a provider that asks for more gets the error surfaced instead."""
+
+
+def _client_never_retries(model: object) -> bool:
+    """Whether the model's own client is set to make a single attempt.
+
+    True for the Anthropic client as the CLI builds it (`max_retries=0`). Other
+    providers keep their SDK's retries, and stacking a second layer on those
+    would multiply the attempts.
+
+    Args:
+        model: The resolved chat model.
+
+    Returns:
+        `True` when the model exposes `max_retries` and it is zero.
+    """
+    retries = getattr(model, "max_retries", None)
+    return isinstance(retries, int) and not isinstance(retries, bool) and retries == 0
+
 
 def _is_local_model(model: object) -> bool:
     """Whether the session's model is served by a runtime on the user's own hardware.
@@ -2626,6 +2649,31 @@ def create_cli_agent(
                 max_attempts=_LOCAL_MODEL_ATTEMPTS,
                 initial_delay_s=0.25,
                 max_delay_s=2.0,
+            )
+        )
+    elif not model_is_bedrock and _client_never_retries(model):
+        # The Anthropic client is built with `max_retries=0` so a hung request
+        # is not silently repeated (see `config._get_provider_kwargs`). That
+        # also meant one "overloaded" or rate-limit reply ended the turn. Retry
+        # those here, where a timeout can be told apart and left alone. With
+        # fallbacks configured, a rate limit goes to the failover above instead.
+        from functools import partial
+
+        from bog_agents.middleware.provider_retry import (
+            ProviderRetryMiddleware,
+            retry_after_header,
+            retryable_at_request_start,
+        )
+
+        agent_middleware.append(
+            ProviderRetryMiddleware(
+                max_attempts=_HOSTED_MODEL_ATTEMPTS,
+                initial_delay_s=1.0,
+                max_delay_s=_HOSTED_RETRY_MAX_WAIT_S,
+                retry_on=partial(
+                    retryable_at_request_start, rate_limits=not fallback_specs
+                ),
+                delay_for=retry_after_header,
             )
         )
 
