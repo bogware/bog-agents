@@ -560,6 +560,15 @@ _STATIC_OPTIONS: tuple[ConfigOption, ...] = (
         toml_keys=("headless", "in_process"),
     ),
     ConfigOption(
+        key="prompt.compact",
+        group="Tools",
+        summary="Send short, coding-focused wording for the prompt blocks inherited from the SDK (`task`, `write_todos`, `execute`, `read_file`, memory and skills guidance) and leave out the SDK base prompt the CLI's own prompt already covers. Off sends the stock texts.",
+        kind=OptionKind.BOOL,
+        default=True,
+        env_var=_env_vars.PROMPT_COMPACT,
+        toml_keys=("prompt", "compact"),
+    ),
+    ConfigOption(
         key="sessions.auto_compact",
         group="Tools",
         summary="Compact idle threads in `sessions.db` when a session starts: the mid-turn checkpoints of threads untouched for an hour are dropped, which keeps every conversation and each turn's rewind point but not the steps inside a turn. On by default, because the database otherwise grows with the square of a thread's length; turn off to keep every step. `/threads compact` does the same on demand.",
