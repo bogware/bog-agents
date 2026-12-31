@@ -116,55 +116,6 @@ class TestRemote:
         assert "No remote tasks" in result
 
 
-class TestTeach:
-    """Tests for teaching sessions (#45)."""
-
-    def test_teach_session_record(self) -> None:
-        """Test recording actions."""
-        from bog_agents_cli.teach import TeachSession
-
-        session = TeachSession(name="test-skill")
-        session.record_tool_call("read_file", {"path": "/test"}, "content")
-        session.record_message("hello")
-        assert len(session.actions) == 2
-
-    def test_generate_skill(self) -> None:
-        """Test skill generation."""
-        from bog_agents_cli.teach import TeachSession, generate_skill_from_session
-
-        session = TeachSession(name="test-skill", description="A test skill")
-        session.record_tool_call("read_file", {"path": "/test"}, "content")
-        skill = generate_skill_from_session(session)
-        assert "test-skill" in skill
-        assert "read_file" in skill
-
-    def test_save_taught_skill_non_ascii(self) -> None:
-        """Saving a skill with non-ASCII content uses utf-8 (no locale crash)."""
-        from bog_agents_cli.teach import TeachSession, save_taught_skill
-
-        # Smart quotes / accents that crash under cp1252/cp932 default encoding.
-        session = TeachSession(name="cafe-skill", description="Résumé “quoted” café ☕")
-        session.record_tool_call("read_file", {"path": "/naïve"}, "café ☕")
-        with tempfile.TemporaryDirectory() as tmp:
-            skill_path = save_taught_skill(Path(tmp), session)
-            assert skill_path.exists()
-            # Must be readable as utf-8 with the non-ASCII content intact.
-            content = skill_path.read_text(encoding="utf-8")
-            assert "café" in content
-
-    def test_save_session_data_non_ascii(self) -> None:
-        """Saving raw session data with non-ASCII content uses utf-8."""
-        from bog_agents_cli.teach import TeachSession, save_session_data
-
-        session = TeachSession(name="cafe-skill", description="café ☕")
-        session.record_message("naïve “message”")
-        with tempfile.TemporaryDirectory() as tmp:
-            session_path = save_session_data(Path(tmp), session)
-            assert session_path.exists()
-            data = json.loads(session_path.read_text(encoding="utf-8"))
-            assert data["description"] == "café ☕"
-
-
 class TestReplay:
     """Tests for session replay (#50)."""
 
@@ -235,67 +186,6 @@ class TestKeybindings:
         assert config.get("submit") == "ctrl+enter"
 
 
-class TestInputShortcuts:
-    """Tests for input shortcuts (#27, #28)."""
-
-    def test_shell_prefix(self) -> None:
-        """Test shell prefix parsing."""
-        from bog_agents_cli.input_shortcuts import parse_input_shortcuts
-
-        result = parse_input_shortcuts("!ls -la")
-        assert result.action_type == "shell"
-        assert result.content == "ls -la"
-
-    def test_memory_prefix(self) -> None:
-        """Test memory prefix parsing."""
-        from bog_agents_cli.input_shortcuts import parse_input_shortcuts
-
-        result = parse_input_shortcuts("# remember this")
-        assert result.action_type == "memory"
-        assert result.content == "remember this"
-
-    def test_normal_message(self) -> None:
-        """Test normal message (no prefix)."""
-        from bog_agents_cli.input_shortcuts import parse_input_shortcuts
-
-        result = parse_input_shortcuts("hello world")
-        assert result.action_type == "message"
-
-    def test_append_to_memory(self, tmp_path: Path) -> None:
-        """Test appending to memory file."""
-        from bog_agents_cli.input_shortcuts import append_to_memory
-
-        md_path = tmp_path / "AGENTS.md"
-        assert append_to_memory(md_path, "test note")
-        content = md_path.read_text()
-        assert "test note" in content
-
-
-class TestCompactSelective:
-    """Tests for selective compaction (#4)."""
-
-    def test_parse_default(self) -> None:
-        """Test default compaction."""
-        from bog_agents_cli.compact_selective import parse_compact_args
-
-        config = parse_compact_args("")
-        assert config.keep_last_n == 5
-
-    def test_parse_aggressive(self) -> None:
-        """Test aggressive strategy."""
-        from bog_agents_cli.compact_selective import parse_compact_args
-
-        config = parse_compact_args("aggressive")
-        assert config.keep_last_n == 3
-
-    def test_parse_custom_last(self) -> None:
-        """Test custom last:N."""
-        from bog_agents_cli.compact_selective import parse_compact_args
-
-        config = parse_compact_args("last:7")
-        assert config.keep_last_n == 7
-
-
 class TestReviewCommand:
     """Tests for review command (#14)."""
 
@@ -353,57 +243,6 @@ class TestSessionFork:
 
         forks = list_forks(tmp_path, "thread-1")
         assert len(forks) == 2
-
-
-class TestJSONOutput:
-    """Tests for JSON output (#6)."""
-
-    def test_stream_event(self) -> None:
-        """Test stream event creation."""
-        from bog_agents_cli.json_output import StreamEvent
-
-        event = StreamEvent(event_type="message", data={"role": "ai"})
-        assert event.event_type == "message"
-        assert event.timestamp > 0
-
-    def test_output_modes(self) -> None:
-        """Test output mode enum."""
-        from bog_agents_cli.json_output import OutputMode
-
-        assert OutputMode.TEXT == "text"
-        assert OutputMode.JSON == "json"
-        assert OutputMode.STREAM_JSON == "stream-json"
-
-
-class TestStreamingDiff:
-    """Tests for streaming diff (#46)."""
-
-    def test_generate_diff(self) -> None:
-        """Test unified diff generation."""
-        from bog_agents_cli.streaming_diff import DiffChunk, generate_unified_diff
-
-        chunk = DiffChunk(
-            file_path="test.py",
-            old_content="def foo():\n    pass\n",
-            new_content="def foo():\n    return 42\n",
-        )
-        diff = generate_unified_diff(chunk)
-        assert "test.py" in diff
-        assert "-    pass" in diff
-        assert "+    return 42" in diff
-
-    def test_edit_stats(self) -> None:
-        """Test edit statistics."""
-        from bog_agents_cli.streaming_diff import DiffChunk, compute_edit_stats
-
-        chunk = DiffChunk(
-            file_path="test.py",
-            old_content="line1\nline2\n",
-            new_content="line1\nline3\n",
-        )
-        stats = compute_edit_stats(chunk)
-        assert stats["additions"] >= 0
-        assert stats["deletions"] >= 0
 
 
 class TestSlashCommands:

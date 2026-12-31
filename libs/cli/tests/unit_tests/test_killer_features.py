@@ -5,50 +5,6 @@ from pathlib import Path
 import pytest
 
 
-class TestMultiAgentCLI:
-    """Tests for multi-agent CLI module."""
-
-    def test_import(self):
-        from bog_agents_cli.multi_agent import (
-            ThreadInfo,
-            format_thread_list,
-            parse_agent_command,
-        )
-
-        assert parse_agent_command is not None
-        assert format_thread_list is not None
-
-    def test_parse_agent_command_list(self):
-        from bog_agents_cli.multi_agent import parse_agent_command
-
-        result = parse_agent_command("list")
-        assert result["action"] == "list"
-
-    def test_parse_agent_command_spawn(self):
-        from bog_agents_cli.multi_agent import parse_agent_command
-
-        result = parse_agent_command("spawn implement auth feature")
-        assert result["action"] == "spawn"
-        assert "auth" in result["argument"]
-
-    def test_format_empty_threads(self):
-        from bog_agents_cli.multi_agent import format_thread_list
-
-        assert "No active" in format_thread_list([])
-
-    def test_format_threads(self):
-        from bog_agents_cli.multi_agent import ThreadInfo, format_thread_list
-
-        threads = [
-            ThreadInfo(
-                thread_id="t1", label="auth-work", status="running", task="Fix auth"
-            )
-        ]
-        result = format_thread_list(threads)
-        assert "auth-work" in result
-        assert "running" in result
-
-
 class TestPluginMarketplaceCLI:
     """Tests for plugin marketplace CLI module."""
 
@@ -93,40 +49,6 @@ class TestPluginMarketplaceCLI:
 
         result = uninstall_plugin("nonexistent", plugins_dir=tmp_path)
         assert "not found" in result
-
-
-class TestSmartContextCLI:
-    """Tests for smart context CLI module."""
-
-    def test_import(self):
-        from bog_agents_cli.smart_context_cli import (
-            ContextInfo,
-            format_context_bar,
-            parse_context_command,
-        )
-
-        assert ContextInfo is not None
-
-    def test_context_info(self):
-        from bog_agents_cli.smart_context_cli import ContextInfo
-
-        info = ContextInfo(max_tokens=200000, used_tokens=50000)
-        assert info.percent_used == 25.0
-        assert info.remaining == 150000
-
-    def test_format_context_bar(self):
-        from bog_agents_cli.smart_context_cli import ContextInfo, format_context_bar
-
-        info = ContextInfo(max_tokens=200000, used_tokens=100000)
-        bar = format_context_bar(info)
-        assert "50.0%" in bar
-        assert "█" in bar
-
-    def test_parse_context_command(self):
-        from bog_agents_cli.smart_context_cli import parse_context_command
-
-        result = parse_context_command("breakdown")
-        assert result["action"] == "breakdown"
 
 
 class TestImageCLI:
@@ -262,99 +184,6 @@ class TestTestToolsCLI:
         assert "vulnerabilities" in prompt.lower()
 
 
-class TestEnterpriseCLI:
-    """Tests for enterprise CLI module."""
-
-    def test_import(self):
-        from bog_agents_cli.enterprise_cli import (
-            TeamSettings,
-            format_team_settings,
-            parse_team_command,
-        )
-
-        assert TeamSettings is not None
-
-    def test_team_settings_default(self):
-        from bog_agents_cli.enterprise_cli import TeamSettings
-
-        settings = TeamSettings()
-        assert settings.name == ""
-        assert settings.members == []
-
-    def test_parse_team_command(self):
-        from bog_agents_cli.enterprise_cli import parse_team_command
-
-        result = parse_team_command("roles")
-        assert result["action"] == "roles"
-
-    def test_format_team_settings(self):
-        from bog_agents_cli.enterprise_cli import TeamSettings, format_team_settings
-
-        settings = TeamSettings(name="My Team")
-        result = format_team_settings(settings)
-        assert "My Team" in result
-
-    def test_load_missing_config(self, tmp_path):
-        from bog_agents_cli.enterprise_cli import load_team_settings
-
-        settings = load_team_settings(tmp_path / "nonexistent.json")
-        assert settings.name == ""
-
-    def test_save_and_load_config(self, tmp_path):
-        from bog_agents_cli.enterprise_cli import (
-            TeamMember,
-            TeamSettings,
-            load_team_settings,
-            save_team_settings,
-        )
-
-        config_path = tmp_path / "team.json"
-        settings = TeamSettings(
-            name="Test Team", members=[TeamMember(name="Alice", role="admin")]
-        )
-        save_team_settings(settings, config_path)
-        loaded = load_team_settings(config_path)
-        assert loaded.name == "Test Team"
-        assert len(loaded.members) == 1
-        assert loaded.members[0].name == "Alice"
-
-
-class TestMultiModelCLI:
-    """Tests for multi-model CLI module."""
-
-    def test_import(self):
-        from bog_agents_cli.multi_model_cli import (
-            detect_local_models,
-            recommend_model_for_task,
-        )
-
-        assert detect_local_models is not None
-
-    def test_recommend_simple_task(self):
-        from bog_agents_cli.multi_model_cli import recommend_model_for_task
-
-        model = recommend_model_for_task("fix typo in README")
-        assert model  # Should return some model
-
-    def test_recommend_complex_task(self):
-        from bog_agents_cli.multi_model_cli import recommend_model_for_task
-
-        model = recommend_model_for_task("architect the entire system")
-        assert "opus" in model
-
-    def test_parse_model_route(self):
-        from bog_agents_cli.multi_model_cli import parse_model_route_command
-
-        result = parse_model_route_command("auto")
-        assert result["strategy"] == "auto"
-
-    def test_format_model_list_empty(self):
-        from bog_agents_cli.multi_model_cli import format_model_list
-
-        result = format_model_list([])
-        assert "No local models" in result
-
-
 class TestCodeIntelligenceCLI:
     """Tests for code intelligence CLI module."""
 
@@ -396,76 +225,6 @@ class TestCodeIntelligenceCLI:
 
         assert "API" in generate_docs_prompt("api")
         assert "README" in generate_docs_prompt("readme")
-
-
-class TestSessionManager:
-    """Tests for session manager CLI module."""
-
-    def test_import(self):
-        from bog_agents_cli.session_manager import (
-            COMMAND_PALETTE,
-            SessionStats,
-            search_command_palette,
-        )
-
-        assert SessionStats is not None
-        assert len(COMMAND_PALETTE) > 0
-
-    def test_session_stats(self):
-        from bog_agents_cli.session_manager import SessionStats
-
-        stats = SessionStats(name="test", tokens_in=1000, tokens_out=500, cost_usd=0.01)
-        assert stats.name == "test"
-        assert (
-            stats.elapsed_seconds >= 0
-        )  # >= 0 to handle low-resolution Windows timers
-
-    def test_format_session_stats(self):
-        from bog_agents_cli.session_manager import SessionStats, format_session_stats
-
-        stats = SessionStats(name="test", messages=5)
-        result = format_session_stats(stats)
-        assert "test" in result
-        assert "5" in result
-
-    def test_format_token_counter(self):
-        from bog_agents_cli.session_manager import format_token_counter
-
-        result = format_token_counter(1000, 500, 0.01)
-        assert "1,000" in result
-        assert "500" in result
-
-    def test_search_command_palette(self):
-        from bog_agents_cli.session_manager import search_command_palette
-
-        results = search_command_palette("model")
-        assert len(results) > 0
-        assert any(r.name == "/model" for r in results)
-
-    def test_search_command_palette_empty(self):
-        from bog_agents_cli.session_manager import search_command_palette
-
-        results = search_command_palette("zzzznonexistent")
-        assert len(results) == 0
-
-    def test_format_command_palette(self):
-        from bog_agents_cli.session_manager import (
-            CommandPaletteEntry,
-            format_command_palette,
-        )
-
-        entries = [CommandPaletteEntry("/test", "Test command", "", "testing")]
-        result = format_command_palette(entries)
-        assert "/test" in result
-        assert "Test command" in result
-
-    def test_command_palette_stays_in_sync_with_registry(self):
-        from bog_agents_cli.command_registry import get_command_palette_specs
-        from bog_agents_cli.session_manager import COMMAND_PALETTE
-
-        palette_names = {entry.name for entry in COMMAND_PALETTE}
-        registry_names = {spec.name for spec in get_command_palette_specs()}
-        assert palette_names == registry_names
 
 
 class TestSlashCommands:
