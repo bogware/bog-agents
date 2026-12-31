@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -30,13 +31,30 @@ _BEDROCK_PROVIDERS: frozenset[str] = frozenset({"amazon_bedrock", "anthropic_bed
 _BEDROCK_MODEL_CLASSES: frozenset[str] = frozenset({"ChatAnthropicBedrock", "ChatBedrock", "ChatBedrockConverse", "ChatBedrockNovaSonic"})
 """`langchain-aws` chat model class names that identify AWS Bedrock models."""
 
-_BEDROCK_REGIONAL_PREFIXES: tuple[str, ...] = ("apac.", "amer.", "au.", "eu.", "global.", "jp.", "sa.", "us.", "us-gov.")
-"""Regional inference profile prefixes stripped from Bedrock model identifiers.
+_BEDROCK_PROFILE_PREFIXES: tuple[str, ...] = (
+    "us.",
+    "eu.",
+    "apac.",
+    "jp.",
+    "au.",
+    "in.",
+    "ca.",
+    "sa.",
+    "amer.",
+    "global.",
+    "us-gov.",
+)
+"""Inference profile prefixes of Bedrock model identifiers.
 
-Distinct from `_BEDROCK_PROFILE_PREFIXES` (used by the bare-id auto-resolver):
-this wider set is used only to peel a regional prefix off a Bedrock model id
-before checking for a cache-capable Nova identifier.
+The one list in the SDK: the bare-id resolver uses it to recognise an id that
+already names a profile, and the Nova check peels it off. `apac.` and `sa.`
+carry other vendors' models; Claude is not served under them. The CLI keeps
+the same set in `provider_catalog.BEDROCK_REGION_PREFIXES` (a test compares
+the two).
 """
+
+_BEDROCK_REGIONAL_PREFIXES = _BEDROCK_PROFILE_PREFIXES
+"""Earlier name for `_BEDROCK_PROFILE_PREFIXES`."""
 
 
 # Long-output, long-thinking model turns can legitimately run for an hour
@@ -77,66 +95,71 @@ def _resolve_model_read_timeout() -> float | None:
 # Bedrock inference-profile auto-resolver
 # ---------------------------------------------------------------------------
 #
-# Anthropic Claude 4.x on AWS Bedrock requires a cross-region inference
-# profile prefix (`us.`, `eu.`, `apac.`, ...). The bare model id
+# Anthropic Claude 4 and later on AWS Bedrock is served only through an
+# inference profile (`us.`, `eu.`, `global.`, ...). The bare model id
 # `anthropic.claude-opus-4-7` returns `AccessDeniedException` even when
 # the account has model access granted in the console — AWS treats the
-# bare id as a request for on-demand throughput, which has been deprecated
-# for the Claude 4.x line.
+# bare id as a request for on-demand throughput, which these models do
+# not offer.
 #
-# The auto-resolver below rewrites a bare `anthropic.*` id to the correct
-# regional prefix based on `AWS_REGION` / `AWS_DEFAULT_REGION` so users
-# who paste the platform.claude.com name into their config still land
-# on a working model. A warning is logged so the rewrite is visible in
-# `--debug` output and the user can switch to the explicit form.
+# The auto-resolver below rewrites a bare `anthropic.*` id to the profile
+# for `AWS_REGION` / `AWS_DEFAULT_REGION` so users who paste the
+# platform.claude.com name into their config still land on a working
+# model. A warning is logged so the rewrite is visible in `--debug` output
+# and the user can switch to the explicit form.
 
 _BEDROCK_REGION_PROFILE_MAP: dict[str, str] = {
-    # US / Canada → us. profiles (work from us-east-1, us-east-2, us-west-2,
-    # ca-central-1).
+    # Checked against `ListInferenceProfiles` in each region on 2026-12-31.
+    # A geography with its own Claude family keeps requests inside it.
     "us": "us",
+    # ca-central-1 lists the whole `us.` family; its own `ca.` family has two models.
     "ca": "us",
-    # Europe → eu. profiles (eu-west-1, eu-west-3, eu-central-1, eu-north-1).
     "eu": "eu",
-    # Asia-Pacific → apac., with Japan as a separate `jp.` family.
     "ap-northeast-1": "jp",  # Tokyo
-    "ap": "apac",
-    # South America → sa. (sa-east-1).
-    "sa": "sa",
+    "ap-northeast-3": "jp",  # Osaka
+    "ap-southeast-2": "au",  # Sydney
+    "ap-south-1": "in",  # Mumbai
 }
+
+_BEDROCK_GLOBAL_PROFILE = "global"
+"""The profile every region offers, and the only Claude profile in some.
+
+There is no `apac.` or `sa.` profile for Claude: sa-east-1, ap-southeast-1 and
+ap-northeast-2 list `global.` alone. A `global.` request can be served from any
+commercial region, so it is used only where no regional family exists.
+"""
 
 
 def _resolve_bedrock_region_prefix(region: str | None) -> str:
-    """Map an AWS region to the matching inference-profile prefix.
+    """Map an AWS region to the matching Claude inference-profile prefix.
 
-    Falls back to ``us`` when the region is missing or unknown — `us.` profiles
-    are available in the most regions and are the safest default.
+    Falls back to `us` when no region is configured, and to `global` for a
+    region with no regional Claude family.
 
     Args:
-        region: AWS region string like ``us-east-1`` or ``None``.
+        region: AWS region string like `us-east-1` or `None`.
 
     Returns:
-        The profile prefix without the trailing dot (e.g. ``"us"``).
+        The profile prefix without the trailing dot (e.g. `"us"`).
     """
     if not region:
         return "us"
     region = region.lower().strip()
+    # GovCloud is its own partition, so the commercial `us.` profiles cannot be
+    # right there. `us-gov.` is the prefix this module already recognised for
+    # it; no GovCloud account was available to check it against.
+    if region.startswith("us-gov-"):
+        return "us-gov"
     # Try most specific first (full region match).
     if region in _BEDROCK_REGION_PROFILE_MAP:
         return _BEDROCK_REGION_PROFILE_MAP[region]
     # Then the geo prefix (first segment before the first dash).
     geo = region.split("-", 1)[0]
-    return _BEDROCK_REGION_PROFILE_MAP.get(geo, "us")
+    return _BEDROCK_REGION_PROFILE_MAP.get(geo, _BEDROCK_GLOBAL_PROFILE)
 
 
-_BEDROCK_PROFILE_PREFIXES: tuple[str, ...] = (
-    "us.",
-    "eu.",
-    "apac.",
-    "jp.",
-    "sa.",
-    "global.",
-)
-"""Recognised cross-region inference profile prefixes."""
+_BEDROCK_ON_DEMAND_CLAUDE = re.compile(r"anthropic\.claude-(?:3|2|v\d|instant)")
+"""Claude families old enough to be invoked by their bare id."""
 
 
 def _normalize_bedrock_model_id(model: str) -> str:
@@ -145,8 +168,8 @@ def _normalize_bedrock_model_id(model: str) -> str:
     Only applies when:
     1. The spec uses the ``bedrock:`` or ``bedrock_converse:`` provider.
     2. The model id starts with ``anthropic.`` (bare, no regional prefix).
-    3. The model id matches Claude 4.x / 4.5+ (the family that requires
-       inference profiles on Bedrock).
+    3. The model id is Claude 4 or later (every family since then requires
+       an inference profile on Bedrock).
 
     All other inputs are returned unchanged. Logs the rewrite at WARNING
     level so it's visible in `--debug` output.
@@ -165,24 +188,21 @@ def _normalize_bedrock_model_id(model: str) -> str:
     # Already has a regional / global profile prefix — nothing to do.
     if model_id.lower().startswith(_BEDROCK_PROFILE_PREFIXES):
         return model
-    # Only rewrite Anthropic Claude 4.x / 4.5+ family — those are the
-    # ones AWS gates behind inference profiles. Nova/Llama/Mistral
-    # bare ids still work for on-demand throughput.
-    if not model_id.lower().startswith("anthropic.claude-"):
-        return model
-    # Coarse Claude-4-or-newer check: matches `claude-opus-4-*`,
-    # `claude-sonnet-4-*`, `claude-haiku-4-*`, `claude-opus-5-*` (future).
-    # Older `claude-3-*` IDs still work bare on Bedrock and are left alone.
+    # Only Anthropic Claude is gated behind inference profiles this way.
+    # Nova/Llama/Mistral bare ids still work for on-demand throughput.
     lowered = model_id.lower()
-    is_modern = any(f"claude-{variant}-{major}" in lowered for variant in ("opus", "sonnet", "haiku") for major in ("4", "5", "6", "7", "8", "9"))
-    if not is_modern:
+    if not lowered.startswith("anthropic.claude-"):
+        return model
+    # Every Claude family since 4 needs a profile, including ones this code has
+    # not heard of yet; only the Claude 3 and earlier ids work bare.
+    if _BEDROCK_ON_DEMAND_CLAUDE.match(lowered):
         return model
     region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
     prefix = _resolve_bedrock_region_prefix(region)
     rewritten = f"{provider}:{prefix}.{model_id}"
     logger.warning(
         "Bedrock: rewrote bare Claude id %r to %r (AWS_REGION=%s). "
-        "Claude 4.x on Bedrock requires a cross-region inference profile; "
+        "Claude 4 and later on Bedrock requires an inference profile; "
         "pass the explicit form to silence this warning.",
         model,
         rewritten,

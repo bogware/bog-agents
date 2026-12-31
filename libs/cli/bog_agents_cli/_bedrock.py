@@ -594,7 +594,8 @@ def probe_bedrock(
                         "content": [{"text": "Say PROBE_OK and nothing else."}],
                     }
                 ],
-                inferenceConfig={"maxTokens": 10, "temperature": 0.0},
+                # No `temperature`: Claude Opus 4.7 and later reject it.
+                inferenceConfig={"maxTokens": 10},
             )
             usage = response.get("usage", {})
             tokens = usage.get("totalTokens") or usage.get(
@@ -702,8 +703,8 @@ _FIX_ACTIONS: dict[BedrockErrorKind, tuple[str, tuple[str, ...]]] = {
     BedrockErrorKind.MODEL_ID_INVALID: (
         "The model id was rejected — try the cross-region inference profile id.",
         (
-            "# Claude 4.x on Bedrock requires a prefix: us. / eu. / apac.",
-            "/model bedrock_converse:us.anthropic.claude-opus-4-8",
+            "# Claude on Bedrock requires a prefix: us. / eu. / jp. / au. / global.",
+            "/model bedrock_converse:us.anthropic.claude-sonnet-5-6",
             "# or list what your account can invoke:",
             "bog-agents test-bedrock",
         ),
@@ -866,7 +867,7 @@ def pick_hittable_bedrock_model(
 
     Args:
         candidates: Ordered Bedrock model ids, most preferred first (e.g.
-            ``("us.anthropic.claude-opus-4-8", "us.amazon.nova-lite-v1:0")``).
+            ``("us.anthropic.claude-sonnet-5-6", "us.amazon.nova-lite-v1:0")``).
         region: AWS region for the probe. When ``None``, falls back to
             ``AWS_REGION`` / ``AWS_DEFAULT_REGION``.
         max_attempts: Cap on how many candidates to probe (bounds latency and
@@ -904,7 +905,9 @@ def pick_hittable_bedrock_model(
             client.converse(
                 modelId=model_id,
                 messages=[{"role": "user", "content": [{"text": "hi"}]}],
-                inferenceConfig={"maxTokens": 1, "temperature": 0.0},
+                # No `temperature`: Claude Opus 4.7 and later reject it,
+                # which made the probe skip every current Claude model.
+                inferenceConfig={"maxTokens": 1},
             )
         except Exception as exc:
             err = categorize_bedrock_error(exc)
