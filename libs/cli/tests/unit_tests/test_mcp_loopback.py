@@ -133,6 +133,21 @@ def test_context_manager_closes() -> None:
     server.close()
 
 
+def test_binding_does_no_reverse_dns_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stdlib server calls `socket.getfqdn` at bind time; on macOS it can stall."""
+    import socket
+
+    def _no_lookup(*_args: object) -> str:
+        msg = "the callback server must not resolve its own address"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(socket, "getfqdn", _no_lookup)
+    monkeypatch.setattr(socket, "gethostbyaddr", _no_lookup)
+
+    with LoopbackCallbackServer() as server:
+        assert server.redirect_uri.startswith("http://127.0.0.1:")
+
+
 def test_parse_callback_url_ok() -> None:
     """The paste-back parser extracts code and state from a full URL."""
     code, state = parse_callback_url("http://localhost:9/callback?code=C&state=S")

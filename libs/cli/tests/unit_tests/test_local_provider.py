@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
 from bog_agents_cli import _env_vars, local_openai, local_provider, model_config
 from bog_agents_cli.config import create_model
+from bog_agents_cli.mcp_loopback import LoopbackHTTPServer
 from bog_agents_cli.model_config import ModelConfigError, has_provider_credentials
 
 if TYPE_CHECKING:
@@ -159,7 +160,8 @@ def runtime() -> Iterator[str]:
     _FakeRuntime.headers_seen = []
     _FakeRuntime.reply = "pong"
     _FakeRuntime.required_key = None
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeRuntime)
+    # Not the stdlib server: its reverse DNS lookup at bind time stalls on macOS.
+    server = LoopbackHTTPServer(("127.0.0.1", 0), _FakeRuntime)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
