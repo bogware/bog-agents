@@ -455,9 +455,8 @@ Only add `detect_provider()` entry if the provider has a distinctive model name 
 - `PARITY.md` — deepagents 0.6.12 drop-in parity report. Waves 1–3 shipped;
   Wave 4 (satellites) deliberately deferred pending a value argument.
 - `AGENTS.md` — generic agent-facing dev guidelines; overlaps this file's
-  conventions (uv/make workflow, backtick and `# noqa` policy). Note it still
-  describes slash-command specs as living in `command_registry.py`; they now
-  live in `commands/*.py` (this file is correct, `AGENTS.md` is stale there).
+  conventions (uv/make workflow, backtick and `# noqa` policy).
+- `docs/archive/` — superseded documents kept for the record; not current guidance.
 - `docs/competitive/grok-build-review.md` — durable review of SpaceXAI's Grok
   Build plus the 1.0 shortlist it produced. The Tier-1/Tier-2/Tier-3 numbers
   cited in module docstrings (`Tier-1 #1`, `Tier-2 #8`, …) index into it, so read

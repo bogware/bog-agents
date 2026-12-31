@@ -233,17 +233,18 @@ The `bog-agents --help` screen is hand-maintained in `ui.show_help()`, separate 
 
 **Slash commands:**
 
-Slash command metadata lives in `libs/cli/bog_agents_cli/command_registry.py` as `SlashCommandSpec` entries. The registry is the source of truth for command name, description, hidden keywords, category, shortcuts, aliases, and whether the command is currently exposed in the interactive CLI.
+Slash commands are declared as `SlashCommand(spec=SlashCommandSpec(...), handler_method="_handle_<name>_command")` entries in the `libs/cli/bog_agents_cli/commands/*.py` modules (general, agent, analysis, config, enterprise, git, info, multimodal, quality, session, ui, web). `command_registry.get_slash_commands()` aggregates them and is what help, autocomplete and the command palette read.
 
 - Use `available=True` only for commands that are actually wired and supported in the Textual app.
 - Put discovery terms in `hidden_keywords`; these improve fuzzy search without adding duplicate visible commands.
 - Use `aliases` for typed synonyms such as `/q` or `/cost` rather than creating another visible command entry.
-- Execution routing is centralized in `BogAgentsApp._COMMAND_HANDLER_NAMES` in `libs/cli/bog_agents_cli/app.py`.
+- A handler is `async def _handle_<name>_command(self, command: str) -> None` on `BogAgentsApp` in `libs/cli/bog_agents_cli/app.py`. Keep it thin and put the logic in a controller module (see `expert_controller.py`).
+- A command that only prints what a function returns needs no app method: set `handler_method="<module>:<function>"` (see `commands/_text.py`).
 
 When adding or changing a slash command, update all of the following in the same PR:
 
-1. `libs/cli/bog_agents_cli/command_registry.py` for metadata and discoverability
-2. `libs/cli/bog_agents_cli/app.py` for execution routing and handler behavior
+1. The matching `libs/cli/bog_agents_cli/commands/*.py` module for the spec (not `autocomplete.py`, not `command_registry.py`)
+2. The handler in `libs/cli/bog_agents_cli/app.py`, or the controller function for a text command
 3. Unit tests covering app routing plus any affected help, autocomplete, or command-palette behavior
 
 **Adding a new model provider:**
