@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Any, Self
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from bog_agents_cli._job_object import ChildJob
+
 logger = logging.getLogger(__name__)
 
 _DEFAULT_HOST = "127.0.0.1"
@@ -400,6 +402,8 @@ class ServerProcess:
         self.config_dir = Path(config_dir) if config_dir else None
         self._owns_config_dir = owns_config_dir
         self._process: subprocess.Popen | None = None
+        # Windows: the kernel-side "die with the parent" guarantee (see `_job_object`).
+        self._child_job: ChildJob | None = None
         self._temp_dir: tempfile.TemporaryDirectory | None = None
         # File handle for the server log. Open during ``start()`` and
         # closed in ``stop()``. Path resolved by ``_resolve_server_log_path``.
@@ -573,6 +577,11 @@ class ServerProcess:
         # second no-op call at exit. Mirrors the terminal-restore atexit
         # pattern in main.py/app.py. (Does not cover SIGKILL.)
         atexit.register(self.stop)
+        # A killed parent runs no atexit hook. On Windows a job object makes
+        # the kernel end the child instead; `detach()` releases it.
+        from bog_agents_cli._job_object import ChildJob
+
+        self._child_job = ChildJob.assign(getattr(self._process, "_handle", 0) or 0)
 
         try:
             await wait_for_server_healthy(
@@ -625,6 +634,9 @@ class ServerProcess:
                 logger.warning("Error stopping server", exc_info=True)
 
         self._process = None
+        if self._child_job is not None:
+            self._child_job.close()
+            self._child_job = None
 
         if self._log_file is not None:
             # Close the handle but DO NOT delete the file. Server logs
@@ -677,6 +689,10 @@ class ServerProcess:
         if not pid:
             msg = "no running server to detach"
             raise RuntimeError(msg)
+        if self._child_job is not None and not self._child_job.release():
+            msg = "could not release the server from this process; it would stop when this session exits"
+            raise RuntimeError(msg)
+        self._child_job = None
         atexit.unregister(self.stop)
         self._process = None
         self._adopted_pid = 0
