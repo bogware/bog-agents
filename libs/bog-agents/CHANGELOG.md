@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/bogware/bog-agents/compare/bog-agents==0.9.15...bog-agents==0.10.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** AgentBuilder, AgentConfig and eight unused middleware are no longer exported. Build agents with create_agent and a FeatureConfig.
+* **sdk:** AgentBuilder, AgentConfig and eight unused middleware are no longer exported. Build agents with create_agent and a FeatureConfig.
+
+### Features
+
+* **sdk:** remove AgentBuilder and eight middleware that create_agent never attached ([146f409](https://github.com/bogware/bog-agents/commit/146f409826324786e88b60e7bcbec2b397aa732c))
+* **sdk:** remove AgentBuilder and eight middleware that create_agent never attached ([5de68f9](https://github.com/bogware/bog-agents/commit/5de68f9196bc129d0a5120299ef23a5efd9d38fe))
+
 ## [0.9.15](https://github.com/bogware/bog-agents/compare/bog-agents==0.9.14...bog-agents==0.9.15) (2026-12-31)
 
 
