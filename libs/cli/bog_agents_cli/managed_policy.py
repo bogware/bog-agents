@@ -228,12 +228,20 @@ def verify_document(
             raise ValueError(msg)
         from bog_agents_cli.tracefile.signing import (
             SignatureVerificationError,
+            SigningError,
             material_from_public_b64,
             verify,
         )
 
         try:
             material = material_from_public_b64(public_key_b64)
+        except SigningError as exc:
+            # A mistyped `managed.policy_public_key`. Rejected like any other
+            # document that cannot be verified, so it is logged and cached
+            # instead of escaping at every enforcement point.
+            msg = f"the pinned managed-policy public key is not a usable Ed25519 key: {exc}"
+            raise ValueError(msg) from exc
+        try:
             verified = verify(material, _canonical(body), signature)
         except SignatureVerificationError as exc:
             msg = f"managed policy signature does not verify against the pinned key: {exc}"

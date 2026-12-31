@@ -55,6 +55,7 @@ from bog_agents_cli.io_utils import atomic_write_text
 from bog_agents_cli.tracefile.signing import (
     KeyMaterial,
     SignatureVerificationError,
+    SigningError,
     material_from_public_b64,
     sign,
     verify,
@@ -687,8 +688,20 @@ def verify_tracefile(
     if chain_ok and file.merkle_root != file.frames[-1].frame_hash:
         chain_ok = False
 
-    # 3. Resolve the verify key and check the signature.
-    verifier_material = key or material_from_public_b64(file.public_key_b64)
+    # 3. Resolve the verify key and check the signature. The key is part of
+    # the file, so a damaged or forged one is a failed verification like any
+    # other tampering, not an error for the caller to handle.
+    try:
+        verifier_material = key or material_from_public_b64(file.public_key_b64)
+    except SigningError as exc:
+        return TraceVerification(
+            ok=False,
+            frames_checked=len(file.frames),
+            chain_ok=chain_ok,
+            signature_ok=False,
+            fingerprint="",
+            message=f"The TraceFile's public key is not a usable Ed25519 key ({exc}).",
+        )
     if key is not None and key.public_key_b64 != file.public_key_b64:
         return TraceVerification(
             ok=False,
