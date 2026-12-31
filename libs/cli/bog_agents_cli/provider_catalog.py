@@ -66,18 +66,25 @@ BEDROCK_REGION_PREFIXES: tuple[str, ...] = (
 DEFAULT_MODEL_CANDIDATES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         "anthropic": (
-            # Live API IDs from platform.claude.com/docs/en/docs/about-claude/models
-            # (fetched 2026-04-30). The first entry is the auto-picked default:
+            # Ids the Models API (`GET /v1/models`) listed on 2026-12-31, newest
+            # of each tier first. The first entry is the auto-picked default:
             # Sonnet-class (v6 CLI-6) — cost-sensitive first runs should not
             # land on the most expensive tier by accident; Opus is one
             # `/model` away and still listed first among the opus ids.
-            "claude-sonnet-4-6",
+            "claude-sonnet-5-6",
+            "claude-opus-5-6",
+            "claude-haiku-5-5",
+            "claude-fable-5-2",
+            "claude-sonnet-5-5",
+            "claude-opus-5-5",
+            "claude-sonnet-5",
+            "claude-opus-5",
+            "claude-opus-4-8",
             "claude-opus-4-7",
-            "claude-haiku-4-5",
+            "claude-sonnet-4-6",
             "claude-opus-4-6",
-            "claude-sonnet-4-5",
+            "claude-haiku-4-5",
             "claude-opus-4-5",
-            "claude-opus-4-1",
         ),
         "azure_openai": (
             "gpt-5.4",
