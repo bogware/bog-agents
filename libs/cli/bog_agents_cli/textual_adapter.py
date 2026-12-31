@@ -8,17 +8,12 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from bog_agents.git_env import hardened_git_env
-
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
-
-    from rich.console import Console
 
     from bog_agents_cli.ask_user import AskUserWidgetResult, Question
 
@@ -38,9 +33,21 @@ from bog_agents_cli.ask_user import AskUserRequest
 from bog_agents_cli.config import get_glyphs, settings
 from bog_agents_cli.configurable_model import CLIContext  # noqa: TC001
 from bog_agents_cli.file_ops import FileOpTracker
+from bog_agents_cli.git_branch import (  # noqa: F401 - re-exported: this was their home
+    _GIT_BRANCH_CACHE_TTL_SECONDS,
+    _get_git_branch,
+    _git_branch_cache,
+    _invalidate_git_branch_cache,
+)
 from bog_agents_cli.hooks import dispatch_hook
 from bog_agents_cli.input import MediaTracker, parse_file_mentions
 from bog_agents_cli.media_utils import create_multimodal_content
+from bog_agents_cli.session_stats import (  # noqa: F401 - re-exported: this was their home
+    ModelStats,
+    SessionStats,
+    format_token_count,
+    print_usage_table,
+)
 from bog_agents_cli.tool_display import format_tool_message_content
 from bog_agents_cli.widgets.messages import (
     AppMessage,
@@ -52,18 +59,6 @@ from bog_agents_cli.widgets.messages import (
 
 logger = logging.getLogger(__name__)
 configure_debug_logging(logger)
-
-_git_branch_cache: dict[str, tuple[float, str | None]] = {}
-"""Cache git-branch lookups by cwd as `(monotonic_ts, branch)` with a short TTL.
-
-The TTL exists because a mid-session branch switch (an explicit `/branch`, a
-`WorktreeMiddleware` switch, or a shell-tool `git checkout`) does not change the
-process cwd, so a permanently-memoized entry would misattribute every later
-checkpoint's `git_branch` metadata to the original branch.
-"""
-
-_GIT_BRANCH_CACHE_TTL_SECONDS = 2.5
-"""Max age of a cached branch before `_get_git_branch` re-runs `git rev-parse`."""
 
 
 def _scan_streamed_json(buffer: dict[str, Any], text: str) -> None:
@@ -291,238 +286,12 @@ def _render_todos_text(todos: list[object]) -> Text:
     return rendered
 
 
-@dataclass
-class ModelStats:
-    """Token stats for a single model within a session.
-
-    Attributes:
-        request_count: Number of LLM API requests made to this model.
-        input_tokens: Cumulative input tokens sent to this model.
-        output_tokens: Cumulative output tokens received from this model.
-    """
-
-    request_count: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-
-
-@dataclass
-class SessionStats:
-    """Stats accumulated over a single agent turn (or full session).
-
-    Attributes:
-        request_count: Total LLM API requests made (each chunk with
-            usage_metadata counts as one completed request).
-        input_tokens: Cumulative input tokens across all LLM requests.
-        output_tokens: Cumulative output tokens across all LLM requests.
-        wall_time_seconds: Wall-clock duration from stream start to end.
-        per_model: Per-model breakdown keyed by model name.
-            Populated only when `record_request` receives a non-empty
-            `model_name`. Empty dict means no named-model requests were
-            recorded; `print_usage_table` omits the model table in that case and
-            shows only the wall-time line (if applicable).
-    """
-
-    request_count: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    wall_time_seconds: float = 0.0
-    per_model: dict[str, ModelStats] = field(default_factory=dict)
-    # ROADMAP #66: the turn's file operation records (live reference to the
-    # tracker's completed list), consumed by the changes tray at turn end.
-    file_records: list[Any] = field(default_factory=list)
-
-    def record_request(
-        self,
-        model_name: str,
-        input_toks: int,
-        output_toks: int,
-    ) -> None:
-        """Accumulate token counts for one completed LLM request.
-
-        Updates both the session totals and the per-model breakdown.
-
-        Args:
-            model_name: The model that served this request (used as the
-                per-model key). Pass an empty string to skip the per-model
-                breakdown for this request.
-            input_toks: Input tokens for this request.
-            output_toks: Output tokens for this request.
-        """
-        self.request_count += 1
-        self.input_tokens += input_toks
-        self.output_tokens += output_toks
-        if model_name:
-            entry = self.per_model.setdefault(model_name, ModelStats())
-            entry.request_count += 1
-            entry.input_tokens += input_toks
-            entry.output_tokens += output_toks
-
-    def merge(self, other: SessionStats) -> None:
-        """Merge another `SessionStats` into this one (mutates *self*).
-
-        Used to accumulate per-turn stats into a session-level total.
-
-        Args:
-            other: The stats to fold in.
-        """
-        self.request_count += other.request_count
-        self.input_tokens += other.input_tokens
-        self.output_tokens += other.output_tokens
-        self.wall_time_seconds += other.wall_time_seconds
-        for model, ms in other.per_model.items():
-            entry = self.per_model.setdefault(model, ModelStats())
-            entry.request_count += ms.request_count
-            entry.input_tokens += ms.input_tokens
-            entry.output_tokens += ms.output_tokens
-
-
-def format_token_count(count: int) -> str:
-    """Format a token count into a human-readable short string.
-
-    Args:
-        count: Number of tokens.
-
-    Returns:
-        Formatted string like `"12.5K"`, `"1.2M"`, or `"500"`.
-    """
-    if count >= 1_000_000:
-        return f"{count / 1_000_000:.1f}M"
-    if count >= 1000:
-        return f"{count / 1000:.1f}K"
-    return str(count)
-
-
-def print_usage_table(
-    stats: SessionStats,
-    wall_time: float,
-    console: Console,
-) -> None:
-    """Print a model-usage stats table to a Rich console.
-
-    When the session spans multiple models each gets its own row with a
-    totals row appended; single-model sessions show one row.
-
-    Args:
-        stats: Cumulative session stats.
-        wall_time: Total wall-clock time in seconds.
-        console: Rich console for output.
-    """
-    from rich.table import Table
-
-    has_time = wall_time >= 0.1
-    if not (stats.request_count or stats.input_tokens or has_time):
-        return
-
-    if stats.per_model:
-        multi_model = len(stats.per_model) > 1
-
-        table = Table(
-            show_header=True,
-            header_style="bold",
-            box=None,
-            padding=(0, 2, 0, 0),
-            show_edge=False,
-        )
-        table.add_column("Model", style="dim")
-        table.add_column("Reqs", justify="right", style="dim")
-        table.add_column("InputTok", justify="right", style="dim")
-        table.add_column("OutputTok", justify="right", style="dim")
-
-        if multi_model:
-            for model_name, ms in stats.per_model.items():
-                table.add_row(
-                    model_name,
-                    str(ms.request_count),
-                    format_token_count(ms.input_tokens),
-                    format_token_count(ms.output_tokens),
-                )
-            table.add_row(
-                "Total",
-                str(stats.request_count),
-                format_token_count(stats.input_tokens),
-                format_token_count(stats.output_tokens),
-            )
-        else:
-            model_label = next(iter(stats.per_model))
-            table.add_row(
-                model_label,
-                str(stats.request_count),
-                format_token_count(stats.input_tokens),
-                format_token_count(stats.output_tokens),
-            )
-
-        console.print()
-        console.print("[bold]Usage Stats[/bold]")
-        console.print(table)
-    if has_time:
-        console.print()
-        console.print(f"[dim]Agent active  {wall_time:.1f}s[/dim]")
-
-
 # Type alias matching HITLResponse["decisions"] element type
 HITLDecision = ApproveDecision | EditDecision | RejectDecision
 
 _HITL_REQUEST_ADAPTER = TypeAdapter(HITLRequest)
 _ASK_USER_INTERRUPT_ADAPTER = TypeAdapter(AskUserRequest)
 """Validator for incoming `ask_user` interrupt payloads."""
-
-
-def _get_git_branch() -> str | None:
-    """Return the current git branch name, or None if not in a repo.
-
-    Results are cached per-cwd for a short TTL (`_GIT_BRANCH_CACHE_TTL_SECONDS`)
-    so a mid-session branch switch that never changes the process cwd (a shell
-    `git checkout`, a `WorktreeMiddleware` switch) is picked up within a few
-    seconds rather than being memoized for the life of the process.
-
-    Returns:
-        The current branch name, or None if not in a git repo / git is
-        unavailable.
-    """
-    import subprocess  # noqa: S404
-
-    try:
-        cwd = str(Path.cwd())
-    except OSError:
-        logger.debug("Could not determine cwd for git branch lookup", exc_info=True)
-        return None
-    now = time.monotonic()
-    cached = _git_branch_cache.get(cwd)
-    if cached is not None and now - cached[0] < _GIT_BRANCH_CACHE_TTL_SECONDS:
-        return cached[1]
-
-    try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
-            env=hardened_git_env(),
-        )
-        if result.returncode == 0:
-            branch = result.stdout.strip() or None
-            _git_branch_cache[cwd] = (now, branch)
-            return branch
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        logger.debug("Could not determine git branch", exc_info=True)
-    _git_branch_cache[cwd] = (now, None)
-    return None
-
-
-def _invalidate_git_branch_cache() -> None:
-    """Drop the cached branch for the current cwd so the next lookup re-runs git.
-
-    Called after an explicit in-CLI branch switch (`/branch create|switch`) so the
-    status bar reflects the new branch immediately rather than waiting out the TTL.
-    """
-    try:
-        cwd = str(Path.cwd())
-    except OSError:
-        _git_branch_cache.clear()
-        return
-    _git_branch_cache.pop(cwd, None)
 
 
 def _build_stream_config(

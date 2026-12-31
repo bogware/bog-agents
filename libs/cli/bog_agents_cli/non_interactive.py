@@ -49,8 +49,8 @@ from bog_agents_cli.config import (
 from bog_agents_cli.file_ops import FileOpTracker
 from bog_agents_cli.hooks import dispatch_hook, dispatch_hook_fire_and_forget
 from bog_agents_cli.model_config import ModelConfigError
+from bog_agents_cli.session_stats import SessionStats, print_usage_table
 from bog_agents_cli.sessions import generate_thread_id
-from bog_agents_cli.textual_adapter import SessionStats, print_usage_table
 from bog_agents_cli.unicode_security import (
     check_url_safety,
     detect_dangerous_unicode,
@@ -1318,7 +1318,7 @@ async def run_non_interactive(
     }
     if cwd:
         metadata["cwd"] = cwd
-    from bog_agents_cli.textual_adapter import _get_git_branch
+    from bog_agents_cli.git_branch import _get_git_branch
 
     branch = _get_git_branch()
     if branch:
