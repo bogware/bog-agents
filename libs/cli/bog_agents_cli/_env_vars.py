@@ -185,6 +185,9 @@ PREFLIGHT_THRESHOLD_USD = "BOG_AGENTS_PREFLIGHT_THRESHOLD_USD"
 PROJECT_ROOT = "BOG_AGENTS_PROJECT_ROOT"
 """Override the detected project root directory (used by project hooks)."""
 
+PROMPT_COMPACT = "BOG_AGENTS_PROMPT_COMPACT"
+"""`0` sends the SDK's stock prompt texts instead of the CLI's compact wording (see `prompt_profile.py`)."""
+
 RELEASE_TRAIN_HALO = "BOG_AGENTS_RELEASE_TRAIN_HALO"
 """Halo integration configuration for the release-train feature."""
 

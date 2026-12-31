@@ -1499,6 +1499,9 @@ MINI_KEEP_TOOLS: tuple[str, ...] = (
     "execute",
     "task",
     "ask_user",
+    # An explicit "remember this" has to work without a tool search: hidden,
+    # local models answered "I'll remember" and saved nothing.
+    "remember",
 )
 """Tools whose schemas stay visible under `--mini`; everything else sits behind `tool_search` / `select` (ROADMAP #54)."""
 
@@ -1683,6 +1686,11 @@ def create_cli_agent(
 
     fit_plan = plan_fit(model_window(model), requested_profile=harness_profile)
     harness_profile = fit_plan.harness_profile
+    # `prompt.compact`: short wording for the prompt blocks inherited from the
+    # SDK. Off sends the stock texts unchanged.
+    from bog_agents_cli import prompt_profile
+
+    compact_prompts = prompt_profile.compact_prompts_enabled()
     for note in fit_plan.notes:
         logger.info("Context fit: %s", note)
 
@@ -1963,6 +1971,11 @@ def create_cli_agent(
                     if fit_plan.memory_char_budget is not None
                     else {}
                 ),
+                **(
+                    {"system_prompt": prompt_profile.COMPACT_MEMORY_PROMPT}
+                    if compact_prompts
+                    else {}
+                ),
             )
         )
         # A `memory_search` tool over the same memory files (Tier-2 #8): lets the
@@ -2058,6 +2071,11 @@ def create_cli_agent(
                 # spanning multiple roots (built-in, extensions, user, project).
                 backend=FilesystemBackend(virtual_mode=False),
                 sources=sources,
+                **(
+                    {"system_prompt": prompt_profile.COMPACT_SKILLS_PROMPT}
+                    if compact_prompts
+                    else {}
+                ),
             )
         )
 
@@ -2270,6 +2288,10 @@ def create_cli_agent(
         logger.debug("Could not wire PreToolUse hook enforcement", exc_info=True)
 
     # Get or use custom system prompt
+    # The SDK base prompt repeats the CLI's own; a caller-supplied prompt may
+    # rely on it, so only the CLI's prompt replaces it, and only where no
+    # profile (`lean`) brings a base of its own.
+    drop_sdk_base = compact_prompts and system_prompt is None and not harness_profile
     if system_prompt is None:
         system_prompt = get_system_prompt(
             assistant_id=assistant_id,
@@ -2640,7 +2662,9 @@ def create_cli_agent(
         _strip_excluded_tools(agent_middleware, trust_profile)
     agent = create_agent(
         model=model,
-        system_prompt=system_prompt,
+        system_prompt=prompt_profile.system_prompt_parts(
+            system_prompt, drop_sdk_base=drop_sdk_base
+        ),
         tools=tools,
         backend=composite_backend,
         middleware=agent_middleware,
@@ -2656,7 +2680,10 @@ def create_cli_agent(
             enable_cache_diagnostics=True,
             cache_diagnostics_dir=str(_cache_diagnostics_dir()),
             # ROADMAP #54: `--mini` selects the SDK's lean profile.
-            harness_profile=harness_profile or None,
+            # No profile selected: the CLI's compact texts (`prompt.compact`).
+            harness_profile=prompt_profile.sdk_profile_key(
+                harness_profile, compact=compact_prompts
+            ),
             # A single tool result may take at most a fifth of a small window;
             # None (roomy or unknown window) keeps the SDK default.
             tool_result_token_limit=fit_plan.tool_result_token_budget,
