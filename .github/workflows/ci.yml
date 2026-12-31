@@ -1,6 +1,14 @@
 # CI: Lint and test SDK, CLI, daemon, and satellites (acp/harbor/daytona), plus
 # a lockfile-drift guard, on push to main and PRs.
 #
+# The two macOS cells run on pushes to main and on manual dispatch, not on PRs:
+# GitHub regularly fails to assign a hosted macOS arm64 runner ("The job was not
+# acquired by Runner of type hosted"), which cancelled those cells with zero
+# steps on four of five consecutive runs and blocked every merge on a re-run.
+# Linux covers the POSIX code paths on PRs. For a PR that touches the launchd /
+# seatbelt / PTY code, run this workflow by hand on its branch (Actions > CI >
+# Run workflow) to get the macOS cells before merging.
+#
 # Every job runs on GitHub-hosted runners (free for a public repository). The
 # hosted sandbox is what makes fork PRs safe to build, so no job is gated on
 # the PR's head repository: external contributors get the same full matrix as
@@ -13,6 +21,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -63,11 +72,6 @@ jobs:
           - { name: daemon, dir: libs/daemon }
         # 3.11 is the floor every pyproject advertises (>=3.11).
         python: ["3.11", "3.12", "3.13"]
-        # macOS covers the launchd / seatbelt / PTY code paths; two cells keep
-        # the queue short on the smaller hosted macOS pool.
-        include:
-          - { os: macos-latest, python: "3.12", package: { name: sdk,    dir: libs/bog-agents } }
-          - { os: macos-latest, python: "3.12", package: { name: daemon, dir: libs/daemon } }
     steps:
       - uses: actions/checkout@v4
       - uses: "./.github/actions/uv_setup"
@@ -76,7 +80,7 @@ jobs:
           working-directory: ${{ matrix.package.dir }}
       - run: uv sync --group test
         working-directory: ${{ matrix.package.dir }}
-      # sdk/cli on Linux and macOS: enforce socket isolation
+      # sdk/cli on Linux: enforce socket isolation
       - name: Run tests
         if: matrix.package.name != 'daemon' && runner.os != 'Windows'
         run: uv run --group test pytest -n auto --disable-socket --allow-unix-socket tests/unit_tests/
@@ -87,6 +91,36 @@ jobs:
         run: uv run --group test pytest -p no:socket tests/unit_tests/
         working-directory: ${{ matrix.package.dir }}
       # daemon: same command on all OSes (no socket plugin needed)
+      - name: Run tests
+        if: matrix.package.name == 'daemon'
+        run: uv run --group test pytest tests/ -q --timeout=30
+        working-directory: ${{ matrix.package.dir }}
+
+  # macOS covers the launchd / seatbelt / PTY code paths. Two cells keep the
+  # queue short on the smaller hosted macOS pool. Not on PRs: see the header.
+  test-macos:
+    name: "Test (${{ matrix.package.name }}, py3.12, macos-latest)"
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - { name: sdk,    dir: libs/bog-agents }
+          - { name: daemon, dir: libs/daemon }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: "./.github/actions/uv_setup"
+        with:
+          python-version: "3.12"
+          working-directory: ${{ matrix.package.dir }}
+      - run: uv sync --group test
+        working-directory: ${{ matrix.package.dir }}
+      - name: Run tests
+        if: matrix.package.name != 'daemon'
+        run: uv run --group test pytest -n auto --disable-socket --allow-unix-socket tests/unit_tests/
+        working-directory: ${{ matrix.package.dir }}
       - name: Run tests
         if: matrix.package.name == 'daemon'
         run: uv run --group test pytest tests/ -q --timeout=30
