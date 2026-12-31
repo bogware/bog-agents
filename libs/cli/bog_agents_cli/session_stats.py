@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from rich.console import Console
 
 
@@ -20,13 +22,23 @@ class ModelStats:
 
     Attributes:
         request_count: Number of LLM API requests made to this model.
-        input_tokens: Cumulative input tokens sent to this model.
+        input_tokens: Cumulative input tokens sent to this model, cached
+            ones included.
         output_tokens: Cumulative output tokens received from this model.
+        cache_read_tokens: How many of the input tokens were read from the
+            provider's cache.
+        cache_write_tokens: How many of the input tokens were written to it.
+        usd: Dollars at list price, added up request by request (a provider
+            prices each request on its own); `None` when the counts were not
+            recorded through `SessionStats.record_request`.
     """
 
     request_count: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    usd: float | None = None
 
 
 @dataclass
@@ -60,6 +72,9 @@ class SessionStats:
         model_name: str,
         input_toks: int,
         output_toks: int,
+        *,
+        cache_read: int = 0,
+        cache_write: int = 0,
     ) -> None:
         """Accumulate token counts for one completed LLM request.
 
@@ -69,8 +84,11 @@ class SessionStats:
             model_name: The model that served this request (used as the
                 per-model key). Pass an empty string to skip the per-model
                 breakdown for this request.
-            input_toks: Input tokens for this request.
+            input_toks: Input tokens for this request, cached ones included.
             output_toks: Output tokens for this request.
+            cache_read: How many of the input tokens were read from the
+                provider's cache.
+            cache_write: How many of the input tokens were written to it.
         """
         self.request_count += 1
         self.input_tokens += input_toks
@@ -80,6 +98,11 @@ class SessionStats:
             entry.request_count += 1
             entry.input_tokens += input_toks
             entry.output_tokens += output_toks
+            entry.cache_read_tokens += cache_read
+            entry.cache_write_tokens += cache_write
+            entry.usd = (entry.usd or 0.0) + _request_usd(
+                model_name, input_toks, output_toks, cache_read, cache_write
+            )
 
     def merge(self, other: SessionStats) -> None:
         """Merge another `SessionStats` into this one (mutates *self*).
@@ -98,6 +121,41 @@ class SessionStats:
             entry.request_count += ms.request_count
             entry.input_tokens += ms.input_tokens
             entry.output_tokens += ms.output_tokens
+            entry.cache_read_tokens += ms.cache_read_tokens
+            entry.cache_write_tokens += ms.cache_write_tokens
+            if ms.usd is not None:
+                entry.usd = (entry.usd or 0.0) + ms.usd
+
+
+def _request_usd(
+    model_name: str,
+    input_toks: int,
+    output_toks: int,
+    cache_read: int,
+    cache_write: int,
+) -> float:
+    """Price one request at list price; an unpriced model costs `0`."""
+    from bog_agents.middleware.cost_tracker import request_cost_usd
+
+    cached = cache_read + cache_write
+    uncached = input_toks - cached if input_toks >= cached else input_toks
+    usd = request_cost_usd(
+        model_name,
+        input_tokens=uncached,
+        output_tokens=output_toks,
+        cache_read=cache_read,
+        cache_write=cache_write,
+    )
+    return usd or 0.0
+
+
+def cache_counts(usage: Mapping[str, Any]) -> tuple[int, int]:
+    """`(cache_read, cache_write)` from a LangChain `usage_metadata` dict."""
+    details = usage.get("input_token_details") or {}
+    return (
+        int(details.get("cache_read") or 0),
+        int(details.get("cache_creation") or details.get("cache_write") or 0),
+    )
 
 
 def format_token_count(count: int) -> str:

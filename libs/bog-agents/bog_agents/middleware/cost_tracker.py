@@ -65,37 +65,152 @@ def parse_budget_resume(value: object) -> float | None:
     return None
 
 
-# Approximate cost per 1M tokens for common models (input/output). Keys are
-# *normalized base ids* (see `_normalize_model_for_pricing`) so a full spec such
-# as `anthropic:claude-opus-4-6`, a Bedrock id `us.anthropic.claude-opus-4-6-v1:0`,
-# or a dated `claude-opus-4-6-20250101` all resolve to the same row. Longest key
-# wins on a prefix match, so `claude-opus` can't shadow `claude-opus-4-6`.
-_MODEL_COSTS: dict[str, tuple[float, float]] = {
+@dataclass(frozen=True, slots=True)
+class ModelPrice:
+    """List price of one model, in dollars per million tokens.
+
+    Attributes:
+        input: Prompt tokens that were neither read from nor written to a cache.
+        output: Generated tokens.
+        cache_read: Prompt tokens served from the provider's cache; `None` means the input price.
+        cache_write: Prompt tokens written to the cache; `None` means the input price.
+        long_prompt_over: Prompt size (all prompt tokens, cached ones included) above which
+            the provider bills the whole request at `long_prompt`.
+        long_prompt: The rates for such a request.
+    """
+
+    input: float
+    output: float
+    cache_read: float | None = None
+    cache_write: float | None = None
+    long_prompt_over: int | None = None
+    long_prompt: ModelPrice | None = None
+
+    def rates_for(self, prompt_tokens: int) -> ModelPrice:
+        """The rates one request of `prompt_tokens` prompt tokens is billed at."""
+        if self.long_prompt is not None and self.long_prompt_over is not None and prompt_tokens > self.long_prompt_over:
+            return self.long_prompt
+        return self
+
+    def cost_usd(self, *, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0) -> float:
+        """Dollars for these token counts at this row's own rates (no long-prompt switch)."""
+        read = self.input if self.cache_read is None else self.cache_read
+        write = self.input if self.cache_write is None else self.cache_write
+        return (input_tokens * self.input + cache_read * read + cache_write * write + output_tokens * self.output) / 1_000_000
+
+
+def _claude(
+    input_price: float, output_price: float, cache_read: float, *, long_prompt_over: int | None = None, long_prompt: ModelPrice | None = None
+) -> ModelPrice:
+    """An Anthropic row: a five-minute cache write is 1.25x the input price on every model."""
+    return ModelPrice(input_price, output_price, cache_read, input_price * 1.25, long_prompt_over, long_prompt)
+
+
+def _openai(
+    input_price: float, output_price: float, cached: float | None = None, *, long_prompt: tuple[float, float, float | None] | None = None
+) -> ModelPrice:
+    """An OpenAI row: cached input is discounted, a cache write is not charged extra."""
+    tier = None if long_prompt is None else ModelPrice(long_prompt[0], long_prompt[1], long_prompt[2])
+    return ModelPrice(input_price, output_price, cached, None, _OPENAI_LONG_PROMPT if tier else None, tier)
+
+
+_OPENAI_LONG_PROMPT = 272_000
+"""OpenAI bills a request with more input tokens than this at the model's long-context rates."""
+
+PRICES_AS_OF = "2026-12-31"
+"""When the Anthropic, OpenAI and marked Google rows below were last read from the providers' price pages."""
+
+# List prices per 1M tokens. Keys are *normalized base ids* (see
+# `_normalize_model_for_pricing`) so a full spec such as `anthropic:claude-opus-4-6`,
+# a Bedrock id `us.anthropic.claude-opus-4-6-v1:0`, or a dated
+# `claude-opus-4-6-20250101` all resolve to the same row. Longest key wins on a
+# prefix match, so `claude-opus` can't shadow `claude-opus-4-6`.
+#
+# Sources (read on `PRICES_AS_OF`): platform.claude.com/docs/en/about-claude/pricing,
+# developers.openai.com/api/docs/pricing, ai.google.dev/gemini-api/docs/pricing.
+# Rows marked "unverified" were not on those pages that day and keep their earlier value.
+_CLAUDE_HAIKU_5_5 = _claude(0.10, 0.50, 0.01, long_prompt_over=100_000, long_prompt=_claude(0.50, 2.50, 0.05))
+_CLAUDE_SONNET_5_6 = _claude(2.0, 10.0, 0.10)
+_CLAUDE_OPUS_5_6 = _claude(4.0, 20.0, 0.20)
+_CLAUDE_FABLE_5_2 = _claude(8.0, 40.0, 0.20)
+
+_MODEL_PRICES: dict[str, ModelPrice] = {
     # Anthropic
-    "claude-haiku-4-5": (0.80, 4.0),
-    "claude-sonnet-4-6": (3.0, 15.0),
-    "claude-sonnet-5": (3.0, 15.0),
-    "claude-opus-4-6": (15.0, 75.0),
-    "claude-opus-4-7": (15.0, 75.0),
-    "claude-opus-4-8": (15.0, 75.0),
-    # Family fallbacks (shorter keys, matched only when a specific row doesn't).
-    "claude-haiku": (0.80, 4.0),
-    "claude-sonnet": (3.0, 15.0),
-    "claude-opus": (15.0, 75.0),
+    "claude-haiku-4-5": _claude(1.0, 5.0, 0.10),
+    "claude-haiku-5-5": _CLAUDE_HAIKU_5_5,
+    "claude-sonnet-4": _claude(3.0, 15.0, 0.30),
+    "claude-sonnet-4-5": _claude(3.0, 15.0, 0.30),
+    "claude-sonnet-4-6": _claude(3.0, 15.0, 0.30),
+    "claude-sonnet-5": _claude(2.0, 10.0, 0.20),
+    "claude-sonnet-5-5": _claude(2.0, 10.0, 0.10),
+    "claude-sonnet-5-6": _CLAUDE_SONNET_5_6,
+    "claude-opus-4": _claude(15.0, 75.0, 1.50),
+    "claude-opus-4-1": _claude(15.0, 75.0, 1.50),
+    "claude-opus-4-5": _claude(5.0, 25.0, 0.50),
+    "claude-opus-4-6": _claude(5.0, 25.0, 0.50),
+    "claude-opus-4-7": _claude(5.0, 25.0, 0.50),
+    "claude-opus-4-8": _claude(5.0, 25.0, 0.50),
+    "claude-opus-5": _claude(5.0, 25.0, 0.50),
+    "claude-opus-5-5": _claude(4.0, 20.0, 0.20),
+    "claude-opus-5-6": _CLAUDE_OPUS_5_6,
+    "claude-fable-5": _claude(10.0, 50.0, 1.0),
+    "claude-fable-5-1": _claude(10.0, 50.0, 0.25),
+    "claude-fable-5-2": _CLAUDE_FABLE_5_2,
+    "claude-mythos-5": _claude(10.0, 50.0, 1.0),
+    "claude-mythos-5-1": _claude(10.0, 50.0, 0.25),
+    "claude-mythos-5-2": _CLAUDE_FABLE_5_2,
+    # Family fallbacks (shorter keys, matched only when a specific row doesn't):
+    # a model newer than this table is priced like the newest one known.
+    "claude-haiku": _CLAUDE_HAIKU_5_5,
+    "claude-sonnet": _CLAUDE_SONNET_5_6,
+    "claude-opus": _CLAUDE_OPUS_5_6,
+    "claude-fable": _CLAUDE_FABLE_5_2,
+    "claude-mythos": _CLAUDE_FABLE_5_2,
     # OpenAI
-    "gpt-5": (10.0, 30.0),
-    "gpt-4o-mini": (0.15, 0.60),
-    "gpt-4o": (2.50, 10.0),
-    "o4-mini": (1.10, 4.40),
-    "o3": (10.0, 40.0),
+    "gpt-6.3-astra": _openai(8.0, 40.0, 0.40, long_prompt=(16.0, 60.0, 0.80)),
+    "gpt-6.2-astra": _openai(8.0, 40.0, 0.40, long_prompt=(16.0, 60.0, 0.80)),
+    "gpt-6.2-sol": _openai(2.0, 10.0, 0.10, long_prompt=(4.0, 15.0, 0.20)),
+    "gpt-6.1-sol": _openai(2.0, 10.0, 0.10, long_prompt=(4.0, 15.0, 0.20)),
+    "gpt-6.1-terra": _openai(1.0, 5.0, 0.05, long_prompt=(2.0, 7.50, 0.10)),
+    "gpt-6-astra": _openai(10.0, 50.0, 1.0, long_prompt=(20.0, 75.0, 2.0)),
+    "gpt-6-sol": _openai(2.0, 10.0, 0.20, long_prompt=(4.0, 15.0, 0.40)),
+    "gpt-6-luna": _openai(0.10, 0.50, 0.01, long_prompt=(0.20, 0.75, 0.02)),
+    "gpt-5.6-sol": _openai(5.0, 30.0, 0.50, long_prompt=(10.0, 45.0, 1.0)),
+    "gpt-5.6-terra": _openai(2.0, 12.0, 0.20, long_prompt=(4.0, 18.0, 0.40)),
+    "gpt-5.6-luna": _openai(0.20, 1.20, 0.02, long_prompt=(0.40, 1.80, 0.04)),
+    "gpt-5.5-pro": _openai(30.0, 180.0, long_prompt=(60.0, 270.0, None)),
+    "gpt-5.5": _openai(5.0, 30.0, 0.50, long_prompt=(10.0, 45.0, 1.0)),
+    "gpt-5.4-pro": _openai(30.0, 180.0, long_prompt=(60.0, 270.0, None)),
+    "gpt-5.4-mini": _openai(0.75, 4.50, 0.075),
+    "gpt-5.4-nano": _openai(0.20, 1.25, 0.02),
+    "gpt-5.4": _openai(2.50, 15.0, 0.25, long_prompt=(5.0, 22.50, 0.50)),
+    "gpt-5.3-codex": _openai(1.75, 14.0, 0.175),
+    "gpt-5.2-pro": _openai(21.0, 168.0),
+    "gpt-5.2": _openai(1.75, 14.0, 0.175),
+    "gpt-5.1": _openai(1.25, 10.0, 0.125),
+    "gpt-5": _openai(1.25, 10.0, 0.125),  # unverified: no longer on the page; priced like gpt-5.1
+    "gpt-4.1-mini": _openai(0.40, 1.60, 0.10),
+    "gpt-4.1": _openai(2.0, 8.0, 0.50),
+    "gpt-4o-mini": _openai(0.15, 0.60, 0.075),
+    "gpt-4o": _openai(2.50, 10.0, 1.25),
+    "o4-mini": ModelPrice(1.10, 4.40),  # unverified
+    "o3": ModelPrice(10.0, 40.0),  # unverified
     # Google
-    "gemini-2.5-pro": (1.25, 10.0),
-    "gemini-3-flash": (0.15, 0.60),
-    "gemini-3-pro": (2.50, 15.0),
-    # DeepSeek
-    "deepseek-r1": (0.55, 2.19),
-    "deepseek-v3": (0.27, 1.10),
+    "gemini-3.8-flash": ModelPrice(1.50, 7.50, 0.15),  # the rate from 2027-01-01
+    "gemini-3.6-flash": ModelPrice(1.50, 7.50, 0.15),  # the rate from 2027-01-01
+    "gemini-3.5-flash-lite": ModelPrice(0.30, 2.50, 0.03),
+    "gemini-3.1-flash-lite": ModelPrice(0.25, 1.50, 0.025),
+    "gemini-3.1-pro": ModelPrice(2.0, 12.0, 0.20, None, 200_000, ModelPrice(4.0, 18.0, 0.40)),
+    "gemini-2.5-pro": ModelPrice(1.25, 10.0),  # unverified
+    "gemini-3-flash": ModelPrice(0.15, 0.60),  # unverified
+    "gemini-3-pro": ModelPrice(2.50, 15.0),  # unverified
+    # DeepSeek, unverified
+    "deepseek-r1": ModelPrice(0.55, 2.19),
+    "deepseek-v3": ModelPrice(0.27, 1.10),
 }
+
+_MODEL_COSTS: dict[str, tuple[float, float]] = {key: (price.input, price.output) for key, price in _MODEL_PRICES.items()}
+"""`(input, output)` view of `_MODEL_PRICES`, kept for callers that only need the base rates."""
 
 # Cost assumed for a model we can't price. The normalized lookup resolves the
 # common prefixed/suffixed ids now, so this default is hit far less often than
@@ -109,7 +224,8 @@ _BEDROCK_REGION_RE = re.compile(r"^(?:us|eu|apac|us-gov|ap|ca|sa)[.-](?:anthropi
 _VENDOR_DOT_RE = re.compile(r"^(?:anthropic|meta|amazon|cohere|mistral|ai21|google)\.")
 _BEDROCK_VERSION_RE = re.compile(r"[-:]v\d+(?::\d+)?$")
 _DATE_SUFFIX_RE = re.compile(r"-\d{6,8}$")
-_PRICED_KEYS_BY_LEN: list[str] = sorted(_MODEL_COSTS, key=len, reverse=True)
+_VERSION_CONTINUES_RE = re.compile(r"-\d{1,2}(?!\d)")
+_PRICED_KEYS_BY_LEN: list[str] = sorted(_MODEL_PRICES, key=len, reverse=True)
 
 
 def _normalize_model_for_pricing(name: str) -> str:
@@ -134,22 +250,106 @@ def _normalize_model_for_pricing(name: str) -> str:
     return s
 
 
-def price_for_model(name: str) -> tuple[float, float] | None:
-    """Return (input, output) $/1M tokens for `name`, or None when unpriced.
+def model_price(name: str) -> ModelPrice | None:
+    """Return the full price row for `name`, or None when unpriced.
 
     Tries an exact normalized match, then the longest catalog key that is a
     prefix of (or contained in) the normalized id, so `claude-opus-4-6` beats
-    the `claude-opus` family fallback.
+    the `claude-opus` family fallback. A model newer than the table is priced
+    like the newest one of its family.
     """
     norm = _normalize_model_for_pricing(name)
     if not norm:
         return None
-    if norm in _MODEL_COSTS:
-        return _MODEL_COSTS[norm]
+    if norm in _MODEL_PRICES:
+        return _MODEL_PRICES[norm]
     for key in _PRICED_KEYS_BY_LEN:
-        if norm.startswith(key) or key in norm:
-            return _MODEL_COSTS[key]
+        at = norm.find(key)
+        if at < 0:
+            continue
+        # `claude-opus-4` must not price `claude-opus-4-9`: a version this table
+        # does not know goes to its family row, not to an older model's.
+        if key[-1].isdigit() and _VERSION_CONTINUES_RE.match(norm[at + len(key) :]):
+            continue
+        return _MODEL_PRICES[key]
     return None
+
+
+def price_for_model(name: str) -> tuple[float, float] | None:
+    """Return (input, output) $/1M tokens for `name`, or None when unpriced.
+
+    These are the base rates: no cache discount and no long-prompt rate. To
+    price tokens that were actually used, call `request_cost_usd`.
+    """
+    price = model_price(name)
+    return None if price is None else (price.input, price.output)
+
+
+def split_usage(usage: Mapping[str, Any]) -> tuple[int, int, int, int]:
+    """Split a LangChain `usage_metadata` dict into `(uncached_input, output, cache_read, cache_write)`.
+
+    `input_tokens` there counts every prompt token, the cached ones included, so
+    the cached share is taken out; a provider that reports them separately
+    (cached tokens exceeding `input_tokens`) is left as it is. A dict with only
+    `total_tokens` is treated as all input.
+    """
+    details = usage.get("input_token_details") or {}
+    cache_read = int(details.get("cache_read") or 0)
+    cache_write = int(details.get("cache_creation") or details.get("cache_write") or 0)
+    input_tokens = int(usage.get("input_tokens") or 0)
+    output_tokens = int(usage.get("output_tokens") or 0)
+    if not (input_tokens or output_tokens):
+        input_tokens = int(usage.get("total_tokens") or 0)
+    return _uncached(input_tokens, cache_read, cache_write), output_tokens, cache_read, cache_write
+
+
+def request_cost_usd(name: str, *, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0) -> float | None:
+    """Price one model request, or return None when `name` has no price.
+
+    Cache reads and writes are billed at their own rates, and a request whose
+    prompt is over the model's long-prompt threshold is billed entirely at the
+    long-prompt rates, as the providers do.
+
+    Args:
+        name: Model spec in any of the shapes `price_for_model` accepts.
+        input_tokens: Prompt tokens that were neither read from nor written to a cache.
+        output_tokens: Generated tokens.
+        cache_read: Prompt tokens served from the provider's cache.
+        cache_write: Prompt tokens written to the provider's cache.
+
+    Returns:
+        Dollars at list price, or None for an unpriced model.
+    """
+    price = model_price(name)
+    if price is None:
+        return None
+    rates = price.rates_for(input_tokens + cache_read + cache_write)
+    return rates.cost_usd(input_tokens=input_tokens, output_tokens=output_tokens, cache_read=cache_read, cache_write=cache_write)
+
+
+def usage_cost_usd(name: str, usage: Mapping[str, Any]) -> float | None:
+    """Price one request from its LangChain `usage_metadata`; None when `name` has no price."""
+    uncached, output_tokens, cache_read, cache_write = split_usage(usage)
+    return request_cost_usd(name, input_tokens=uncached, output_tokens=output_tokens, cache_read=cache_read, cache_write=cache_write)
+
+
+def _uncached(input_tokens: int, cache_read: int, cache_write: int) -> int:
+    """Prompt tokens billed at the input rate, given a total that includes the cached ones."""
+    cached = cache_read + cache_write
+    return input_tokens - cached if input_tokens >= cached else input_tokens
+
+
+def _long_prompt_surcharge(name: str, input_tokens: int, output_tokens: int, cache_read: int, cache_write: int) -> float:
+    """Dollars one request costs above the base rates because its prompt was over the long-prompt threshold."""
+    price = model_price(name)
+    if price is None or price.long_prompt is None:
+        return 0.0
+    uncached = _uncached(input_tokens, cache_read, cache_write)
+    rates = price.rates_for(uncached + cache_read + cache_write)
+    if rates is price:
+        return 0.0
+    counts = {"input_tokens": uncached, "output_tokens": output_tokens, "cache_read": cache_read, "cache_write": cache_write}
+    return rates.cost_usd(**counts) - price.cost_usd(**counts)
 
 
 # Default context window sizes.
@@ -224,7 +424,13 @@ class UsageSnapshot:
 
 @dataclass
 class CostTracker:
-    """Tracks cumulative token usage and costs across a session."""
+    """Tracks cumulative token usage and costs across a session.
+
+    `input_tokens` counts every prompt token, the cached ones included (the
+    LangChain `usage_metadata` convention); `cache_read_tokens` and
+    `cache_write_tokens` say how many of them were cached, and are priced at
+    their own rates.
+    """
 
     model_name: str = ""
     input_tokens: int = 0
@@ -243,6 +449,10 @@ class CostTracker:
     # charts, so capping it doesn't lose the headline numbers. Override
     # via ``max_snapshots`` if you need more granularity.
     max_snapshots: int = 1000
+    # Dollars above the base rates for requests whose prompt was over the
+    # model's long-prompt threshold. Billing decides that per request, so it is
+    # added up as requests are recorded and cannot be derived from the totals.
+    long_prompt_surcharge_usd: float = 0.0
     # Guards record_usage so token totals stay coherent under concurrent
     # turns (parallel-worktree, multi-agent). Held only across the integer
     # increments + snapshot append, never across model I/O.
@@ -255,11 +465,18 @@ class CostTracker:
 
     @property
     def estimated_cost_usd(self) -> float:
-        """Estimated cost in USD based on normalized model pricing (CTX-3)."""
-        costs = price_for_model(self.model_name) or _DEFAULT_MODEL_COST
-        input_cost = (self.input_tokens / 1_000_000) * costs[0]
-        output_cost = (self.output_tokens / 1_000_000) * costs[1]
-        return input_cost + output_cost
+        """Estimated cost in USD at list price, cache reads and writes at their own rates (CTX-3)."""
+        price = model_price(self.model_name)
+        if price is None:
+            return (self.input_tokens * _DEFAULT_MODEL_COST[0] + self.output_tokens * _DEFAULT_MODEL_COST[1]) / 1_000_000
+        uncached = _uncached(self.input_tokens, self.cache_read_tokens, self.cache_write_tokens)
+        base = price.cost_usd(
+            input_tokens=uncached,
+            output_tokens=self.output_tokens,
+            cache_read=self.cache_read_tokens,
+            cache_write=self.cache_write_tokens,
+        )
+        return base + self.long_prompt_surcharge_usd
 
     @property
     def budget_remaining_usd(self) -> float | None:
@@ -305,12 +522,14 @@ class CostTracker:
         """Record token usage from a model call.
 
         Args:
-            input_tokens: Input tokens used.
+            input_tokens: Prompt tokens of the request, cached ones included.
             output_tokens: Output tokens generated.
-            cache_read: Cache read tokens.
-            cache_write: Cache write tokens.
+            cache_read: How many of the prompt tokens were read from the cache.
+            cache_write: How many of the prompt tokens were written to the cache.
         """
+        surcharge = _long_prompt_surcharge(self.model_name, input_tokens, output_tokens, cache_read, cache_write)
         with self._lock:
+            self.long_prompt_surcharge_usd += surcharge
             self.input_tokens += input_tokens
             self.output_tokens += output_tokens
             self.cache_read_tokens += cache_read
@@ -649,9 +868,13 @@ class CostTrackerMiddleware(AgentMiddleware[CostTrackerState, ContextT, Response
         metadata = getattr(ai, "response_metadata", {}) or {}
         raw = metadata.get("usage", {}) or metadata.get("token_usage", {})
         if raw:
+            cache_read = int(raw.get("cache_read_input_tokens", 0) or 0)
+            cache_write = int(raw.get("cache_creation_input_tokens", 0) or 0)
+            # Anthropic's raw `input_tokens` leaves the cached tokens out; the
+            # tracker counts them in, as `usage_metadata` does.
             self.tracker.record_usage(
-                input_tokens=int(raw.get("input_tokens", 0) or raw.get("prompt_tokens", 0) or 0),
+                input_tokens=int(raw.get("input_tokens", 0) or raw.get("prompt_tokens", 0) or 0) + cache_read + cache_write,
                 output_tokens=int(raw.get("output_tokens", 0) or raw.get("completion_tokens", 0) or 0),
-                cache_read=int(raw.get("cache_read_input_tokens", 0) or 0),
-                cache_write=int(raw.get("cache_creation_input_tokens", 0) or 0),
+                cache_read=cache_read,
+                cache_write=cache_write,
             )

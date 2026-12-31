@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from bog_agents.middleware.cost_tracker import price_for_model
+from bog_agents.middleware.cost_tracker import request_cost_usd
 
 logger = logging.getLogger(__name__)
 
@@ -72,17 +72,15 @@ def price_usd(
     cache_read: int = 0,
     cache_write: int = 0,
 ) -> float:
-    """Price one response; cache reads at 10% and cache writes at 125% of input price (Anthropic's ratio)."""
-    price = price_for_model(model or "")
-    if price is None:
-        return 0.0
-    per_in, per_out = price
-    return (
-        input_tokens * per_in
-        + cache_read * per_in * 0.1
-        + cache_write * per_in * 1.25
-        + output_tokens * per_out
-    ) / 1_000_000
+    """Price one response at the model's own cache and long-prompt rates; `0` when unpriced."""
+    usd = request_cost_usd(
+        model or "",
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read=cache_read,
+        cache_write=cache_write,
+    )
+    return usd or 0.0
 
 
 def usage_from_metadata(

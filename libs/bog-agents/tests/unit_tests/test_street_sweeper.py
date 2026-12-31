@@ -322,7 +322,7 @@ def test_dollars_and_reduction_metrics() -> None:
 def test_set_pricing_updates_log_rate() -> None:
     mw = StreetSweeperMiddleware(keep_recent=0)
     mw.set_pricing("anthropic:claude-opus-4-6")
-    assert mw.sweep_log.usd_per_input_token == 15.0 / 1_000_000
+    assert mw.sweep_log.usd_per_input_token == 5.0 / 1_000_000
 
 
 def test_on_commit_hook_fires_with_delta() -> None:

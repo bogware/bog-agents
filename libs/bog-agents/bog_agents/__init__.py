@@ -63,6 +63,8 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "reorder_unified_diff": ("bog_agents.diff_ordering", "reorder_unified_diff"),
     "split_unified_diff": ("bog_agents.diff_ordering", "split_unified_diff"),
     "price_for_model": ("bog_agents.middleware.cost_tracker", "price_for_model"),
+    "request_cost_usd": ("bog_agents.middleware.cost_tracker", "request_cost_usd"),
+    "usage_cost_usd": ("bog_agents.middleware.cost_tracker", "usage_cost_usd"),
     # Governed agent teams (#21) — claimable task ledger + mailboxes + coordinator.
     "TaskLedger": ("bog_agents.teams", "TaskLedger"),
     "Mailbox": ("bog_agents.teams", "Mailbox"),

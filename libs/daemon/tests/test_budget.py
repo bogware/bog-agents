@@ -123,6 +123,34 @@ class TestDailyCeiling:
         assert run.status == JobStatus.COMPLETED
 
 
+class TestSpendIsPricedPerRequest:
+    async def test_cache_reads_are_recorded_at_their_own_rate(self, tmp_daemon_dir: Path) -> None:
+        """A cached request used to be recorded as if every prompt token paid the full input price."""
+        job = AmbientJob(name="cached", prompt="go", model="anthropic:claude-sonnet-5-6", budget_usd=5.0)
+        usage = {"input_tokens": 20_000, "output_tokens": 500, "input_token_details": {"cache_read": 18_000, "cache_creation": 1_000}}
+
+        class _Agent:
+            async def astream(self, stream_input: Any, config: Any = None) -> Any:
+                yield {"model": {"messages": [_AIMsg("one", usage)]}}
+                yield {"model": {"messages": [_AIMsg("two", usage)]}}
+
+        with patch("bog_agents.create_agent", return_value=_Agent()):
+            run = await run_job(job, trigger_type=TriggerType.MANUAL)
+
+        assert run.status == JobStatus.COMPLETED
+        assert SpendLedger(spend_db_path()).total_usd(daemon_scope(job.job_id)) == pytest.approx(2 * 0.0113)
+
+    def test_token_totals_without_a_per_request_price_use_the_base_rates(self, tmp_daemon_dir: Path) -> None:
+        job = AmbientJob(name="totals", prompt="go", model="anthropic:claude-sonnet-5-6")
+
+        assert runner._record_job_spend(job, input_tokens=1_000_000, output_tokens=0) == pytest.approx(2.0)
+
+    def test_an_unpriced_model_records_nothing(self, tmp_daemon_dir: Path) -> None:
+        job = AmbientJob(name="local", prompt="go", model="ollama:qwen3-coder:30b")
+
+        assert runner._record_job_spend(job, input_tokens=50_000, output_tokens=100, usd=0.0) == 0.0
+
+
 class TestUncappedJobsKeepTheirShape:
     async def test_no_budget_means_no_checkpointer_and_positional_stream(self, tmp_daemon_dir: Path) -> None:
         job = AmbientJob(name="plain", prompt="go")

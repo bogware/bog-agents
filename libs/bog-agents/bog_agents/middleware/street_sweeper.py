@@ -116,11 +116,8 @@ class SweepAction(TypedDict):
 def _input_usd_per_token(model_name: str | None) -> float:
     """Estimate the USD cost of a single input token for `model_name`.
 
-    Reuses `cost_tracker._MODEL_COSTS` as the single source of truth for pricing
-    so the sweeper's dollar figures stay consistent with the cost tracker. The
-    table is keyed by bare model name, so we strip any provider prefix
-    (`anthropic:`) and fall back to a substring match, then to a conservative
-    default for unknown models.
+    Uses the cost tracker's `price_for_model` so the sweeper's dollar figures
+    stay consistent with it, with a conservative default for unknown models.
 
     Args:
         model_name: The model spec (e.g. `anthropic:claude-sonnet-4-6`), or `None`.
@@ -132,19 +129,11 @@ def _input_usd_per_token(model_name: str | None) -> float:
     if not model_name:
         return default
     try:
-        from bog_agents.middleware.cost_tracker import _MODEL_COSTS
+        from bog_agents.middleware.cost_tracker import price_for_model
     except Exception:  # pragma: no cover - defensive: pricing is best-effort
         return default
-    name = model_name.split(":")[-1]
-    costs = _MODEL_COSTS.get(name)
-    if costs is None:
-        for key, candidate in _MODEL_COSTS.items():
-            if key in name or name in key:
-                costs = candidate
-                break
-    if costs is None:
-        costs = (5.0, 15.0)
-    return costs[0] / 1_000_000
+    price = price_for_model(model_name)
+    return default if price is None else price[0] / 1_000_000
 
 
 @dataclass
