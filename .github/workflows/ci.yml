@@ -99,32 +99,33 @@ jobs:
   # macOS covers the launchd / seatbelt / PTY code paths. Two cells keep the
   # queue short on the smaller hosted macOS pool. Not on PRs: see the header.
   test-macos:
-    name: "Test (${{ matrix.package.name }}, py3.12, macos-latest)"
+    # No `name:` on purpose: a job skipped by its `if` is listed under its raw
+    # name, and an unexpanded matrix expression would show on every PR.
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        package:
-          - { name: sdk,    dir: libs/bog-agents }
-          - { name: daemon, dir: libs/daemon }
+        package: [sdk, daemon]
+    env:
+      PACKAGE_DIR: ${{ matrix.package == 'sdk' && 'libs/bog-agents' || 'libs/daemon' }}
     steps:
       - uses: actions/checkout@v4
       - uses: "./.github/actions/uv_setup"
         with:
           python-version: "3.12"
-          working-directory: ${{ matrix.package.dir }}
+          working-directory: ${{ env.PACKAGE_DIR }}
       - run: uv sync --group test
-        working-directory: ${{ matrix.package.dir }}
+        working-directory: ${{ env.PACKAGE_DIR }}
       - name: Run tests
-        if: matrix.package.name != 'daemon'
+        if: matrix.package != 'daemon'
         run: uv run --group test pytest -n auto --disable-socket --allow-unix-socket tests/unit_tests/
-        working-directory: ${{ matrix.package.dir }}
+        working-directory: ${{ env.PACKAGE_DIR }}
       - name: Run tests
-        if: matrix.package.name == 'daemon'
+        if: matrix.package == 'daemon'
         run: uv run --group test pytest tests/ -q --timeout=30
-        working-directory: ${{ matrix.package.dir }}
+        working-directory: ${{ env.PACKAGE_DIR }}
 
   # v6 DEL-3 / SAT-4: the extension had no PR CI at all — `vscode-extension.yml`
   # is a manual release workflow — so a broken `tsc` or an unpublishable
