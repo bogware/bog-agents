@@ -169,9 +169,9 @@ class TestEmptyReplyGate:
 
 
 def _assembled(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str | None = "ollama"
 ) -> tuple[list[str], list[Any]]:
-    """Middleware class names (outermost first) and every tool bound to a real Ollama session."""
+    """Middleware class names (outermost first) and every tool bound to a real session on `provider`."""
     from bog_agents import graph as graph_module
 
     seen: dict[str, Any] = {}
@@ -186,7 +186,7 @@ def _assembled(
         ]
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(agent_module.settings, "model_provider", "ollama")
+    monkeypatch.setattr(agent_module.settings, "model_provider", provider)
     monkeypatch.setattr(graph_module, "_langchain_create_agent", _spy)
     _build(tmp_path)
     return seen["names"], seen["tools"]
@@ -238,3 +238,82 @@ class TestUnparsedToolCallRecovery:
         _, tools = _assembled(tmp_path, monkeypatch)
 
         assert salvage_unparsed_tool_call(raw, tools) is None
+
+
+class TestToolCallParserOnLocalRuntimes:
+    @pytest.mark.parametrize("provider", ["ollama", "local", "Ollama"])
+    def test_a_local_runtime_gets_the_parser_outside_the_retry(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str
+    ) -> None:
+        names, _ = _assembled(tmp_path, monkeypatch, provider)
+
+        assert names.count("ToolCallParserMiddleware") == 1
+        assert names.index("ToolCallParserMiddleware") < names.index(
+            "ProviderRetryMiddleware"
+        )
+
+    def test_a_provider_block_marked_openai_compatible_gets_it_too(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from bog_agents_cli import local_provider
+
+        monkeypatch.setattr(
+            local_provider,
+            "is_openai_compatible",
+            lambda provider: provider == "lmstudio",
+        )
+
+        names, _ = _assembled(tmp_path, monkeypatch, "lmstudio")
+
+        assert "ToolCallParserMiddleware" in names
+
+    @pytest.mark.parametrize("provider", ["anthropic", "openai", None])
+    def test_a_hosted_provider_does_not(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str | None
+    ) -> None:
+        names, _ = _assembled(tmp_path, monkeypatch, provider)
+
+        assert "ToolCallParserMiddleware" not in names
+
+    def test_text_form_tool_calls_from_an_openai_compatible_server_are_recovered(
+        self,
+    ) -> None:
+        """What a server without a tool-call template returns: the call as plain content."""
+        from bog_agents.middleware.tool_call_parser import parse_tool_calls_from_text
+
+        content = '<tool_call>\n{"name": "read_file", "arguments": {"file_path": "/a.py"}}\n</tool_call>'
+
+        calls, residual = parse_tool_calls_from_text(content)
+
+        assert [(call["name"], call["args"]) for call in calls] == [
+            ("read_file", {"file_path": "/a.py"})
+        ]
+        assert residual.strip() == ""
+
+    def test_the_runtimes_parse_error_is_read_through_the_openai_client(self) -> None:
+        """The `local` provider talks through the OpenAI client, which rewords the error."""
+        import httpx
+        import openai
+        from bog_agents.middleware.tool_call_parser import unparsed_tool_call_text
+
+        wrote = 'I\'ll search.\n{"pattern":"FAILED","output_mode":"content"}'
+        body = {
+            "error": {
+                "message": f"error parsing tool call: raw='{wrote}', err=invalid character 'I' looking for beginning of value",
+                "type": "api_error",
+            }
+        }
+        transport = httpx.MockTransport(lambda _request: httpx.Response(500, json=body))
+        client = openai.OpenAI(
+            base_url="http://local.test/v1",
+            api_key="unused",
+            http_client=httpx.Client(transport=transport),
+            max_retries=0,
+        )
+
+        with pytest.raises(openai.InternalServerError) as caught:
+            client.chat.completions.create(
+                model="m", messages=[{"role": "user", "content": "hi"}]
+            )
+
+        assert unparsed_tool_call_text(caught.value) == wrote

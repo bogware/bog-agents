@@ -1904,11 +1904,14 @@ def create_cli_agent(
         )
     agent_middleware.append(ConfigurableModelMiddleware())
 
-    # Auto-enable tool-call parser for Ollama models. Many local models emit
-    # tool calls as text (Mistral [TOOL_CALLS], Hermes <tool_call>, fenced
-    # JSON) instead of using OpenAI's structured tool_calls field; the parser
-    # recovers them so the agent loop can proceed. No-op for cloud providers.
-    if (settings.model_provider or "").lower() == "ollama":
+    # Auto-enable the tool-call parser for local runtimes: Ollama and every
+    # OpenAI-compatible server (LM Studio, llama.cpp, vLLM). Many local models
+    # emit tool calls as text (Mistral [TOOL_CALLS], Hermes <tool_call>, fenced
+    # JSON) instead of the structured tool_calls field, and a server started
+    # without a tool-call template passes that text straight through. The
+    # parser recovers them so the agent loop can proceed. Hosted providers
+    # never get it.
+    if _is_local_model(model):
         from bog_agents.middleware import ToolCallParserMiddleware
 
         agent_middleware.append(ToolCallParserMiddleware())
