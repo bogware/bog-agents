@@ -28,6 +28,8 @@ STATES = ("starting", "idle", "busy", "detached", "draining", "exited")
 DEFAULT_STALE_AFTER = 90.0
 """Seconds without a heartbeat after which a record with no live pid is stale."""
 _STILL_ACTIVE = 259  # GetExitCodeProcess for a running process
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_ERROR_ACCESS_DENIED = 5
 _AGE_UNITS = ((90.0, 1.0, "s"), (5400.0, 60.0, "m"), (172800.0, 3600.0, "h"))
 
 
@@ -73,18 +75,29 @@ class SessionRecord:
 
 
 def pid_alive(pid: int) -> bool:
-    """Whether a process with this pid exists (never signals it)."""
+    """Whether a process with this pid exists (never signals it).
+
+    On Windows this asks the kernel directly, which takes microseconds;
+    spawning `tasklist` for the same answer takes about 200 ms.
+    """
     if pid <= 0:
         return False
     if sys.platform == "win32":
         import ctypes
+        from ctypes import wintypes
 
-        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
         if not handle:
-            return False
+            # Refused access means there is a process to refuse access to
+            # (another user's, or a protected system process).
+            return ctypes.get_last_error() == _ERROR_ACCESS_DENIED  # type: ignore[attr-defined]
         try:
-            code = ctypes.c_ulong()
+            code = wintypes.DWORD()
             if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
                 return False
             return code.value == _STILL_ACTIVE
