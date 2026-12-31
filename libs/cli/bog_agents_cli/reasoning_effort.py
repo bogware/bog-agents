@@ -208,12 +208,28 @@ def _anthropic_supported_efforts(model: str) -> tuple[EffortLabel, ...]:
             if _has_version(model, "sonnet-4-6")
             else ANTHROPIC_EFFORTS
         )
+    if model.startswith("claude-haiku-"):
+        # Haiku 4.5 and earlier reject `effort`; Haiku 5.5 (and newer) take
+        # the full range.
+        if re.match(r"claude-haiku-[1-4](?!\d)", model):
+            return ()
+        return ANTHROPIC_EFFORTS
+    if model.startswith(("claude-fable-", "claude-mythos-")):
+        return ANTHROPIC_EFFORTS
     return ()
 
 
 def _anthropic_default_effort(model: str) -> EffortLabel | None:
-    """Return the Anthropic default reasoning effort when known."""
-    return "high" if _anthropic_supported_efforts(model) else None
+    """Return the Anthropic default reasoning effort when known.
+
+    `high` is what the API uses when `effort` is omitted, except on Claude
+    Opus 5.5 and Claude Haiku 5.5, where it is `medium`.
+    """
+    if not _anthropic_supported_efforts(model):
+        return None
+    if _has_version(model, "opus-5-5") or _has_version(model, "haiku-5-5"):
+        return "medium"
+    return "high"
 
 
 def _anthropic_model_params(effort: str) -> dict[str, Any]:
@@ -253,7 +269,10 @@ def _bedrock_supported_efforts(model: str) -> tuple[EffortLabel, ...]:
     non-reasoning Bedrock ids (e.g. Haiku) yield an empty tuple.
     """
     normalized = _normalize_bedrock_anthropic_model(model)
-    if normalized is None:
+    if normalized is None or not normalized.startswith(
+        ("claude-opus-", "claude-sonnet-")
+    ):
+        # Effort on Bedrock is only established for Opus and Sonnet.
         return ()
     return _anthropic_supported_efforts(normalized)
 
@@ -393,9 +412,7 @@ def _classify_reasoning_provider(provider: str, model: str) -> ReasoningProvider
     model_lower = model.lower()
     if provider == "openai" and model_lower.startswith("gpt-5"):
         return "openai"
-    if provider == "anthropic" and model_lower.startswith(
-        ("claude-opus-", "claude-sonnet-")
-    ):
+    if provider == "anthropic" and _anthropic_supported_efforts(model_lower):
         return "anthropic"
     if provider in ("bedrock", "bedrock_converse") and _bedrock_supported_efforts(
         model_lower

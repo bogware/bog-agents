@@ -88,7 +88,7 @@ class TierSpec:
     """One tier's destination: a model spec plus an effort level.
 
     Attributes:
-        model: ``provider:model`` spec (e.g. ``anthropic:claude-haiku-4-5``).
+        model: ``provider:model`` spec (e.g. ``anthropic:claude-haiku-5-5``).
         effort: One of ``low`` / ``medium`` / ``high`` / ``max`` — applied
             through the existing ``CLIContext.effort_level`` rail.
     """
@@ -99,10 +99,10 @@ class TierSpec:
 
 BUILTIN_PRESETS: dict[str, dict[str, TierSpec]] = {
     "anthropic": {
-        "easy": TierSpec("anthropic:claude-haiku-4-5", "low"),
-        "medium": TierSpec("anthropic:claude-sonnet-4-6", "medium"),
-        "hard": TierSpec("anthropic:claude-opus-4-6", "high"),
-        "max": TierSpec("anthropic:claude-opus-4-6", "max"),
+        "easy": TierSpec("anthropic:claude-haiku-5-5", "low"),
+        "medium": TierSpec("anthropic:claude-sonnet-5-6", "medium"),
+        "hard": TierSpec("anthropic:claude-opus-5-6", "high"),
+        "max": TierSpec("anthropic:claude-opus-5-6", "max"),
     },
     "bedrock": {
         # Bare ids — the SDK's bedrock normaliser adds the regional
@@ -123,8 +123,8 @@ BUILTIN_PRESETS: dict[str, dict[str, TierSpec]] = {
         # Local for the cheap end, cloud where it counts.
         "easy": TierSpec("ollama:llama3.2", "low"),
         "medium": TierSpec("ollama:qwen3-coder-next:latest", "medium"),
-        "hard": TierSpec("anthropic:claude-sonnet-4-6", "high"),
-        "max": TierSpec("anthropic:claude-opus-4-6", "max"),
+        "hard": TierSpec("anthropic:claude-sonnet-5-6", "high"),
+        "max": TierSpec("anthropic:claude-opus-5-6", "max"),
     },
 }
 
@@ -259,11 +259,11 @@ def write_default_config(path: Path | None = None) -> Path:
         '# model = "ollama:llama3.2"\n'
         '# effort = "low"\n'
         "# [presets.mine.max]\n"
-        '# model = "anthropic:claude-opus-4-6"\n'
+        '# model = "anthropic:claude-opus-5-6"\n'
         '# effort = "max"\n\n'
         "# Or override single tiers of the active preset:\n"
         "# [tiers.hard]\n"
-        '# model = "anthropic:claude-sonnet-4-6"\n'
+        '# model = "anthropic:claude-sonnet-5-6"\n'
         '# effort = "high"\n'
     )
     target.parent.mkdir(parents=True, exist_ok=True)

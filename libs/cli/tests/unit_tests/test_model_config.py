@@ -2398,12 +2398,10 @@ recent = "openai:gpt-5.2"
         ):
             result = _get_default_model_spec()
 
-        # The recommended Anthropic default rolls forward with the
-        # project's curated recommendations; today opus-4-7 is the
-        # flagship pick. If we bump the recommendation again,
-        # update this assertion alongside the change in
-        # ``_get_recommended_model_spec``.
-        assert result == "anthropic:claude-sonnet-4-6"  # v6 CLI-6: Sonnet-class default
+        # The Anthropic default rolls forward with the first entry of
+        # `DEFAULT_MODEL_CANDIDATES["anthropic"]` in `provider_catalog.py`;
+        # update this assertion alongside that list.
+        assert result == "anthropic:claude-sonnet-5-6"  # v6 CLI-6: Sonnet-class default
 
     def test_openai_env_uses_recommended_default(self, tmp_path: Path) -> None:
         """OpenAI auto-detection uses the curated recommended default."""
