@@ -181,6 +181,54 @@ class StopGateMiddleware(AgentMiddleware[StopGateState, ContextT, ResponseT]):
         }
 
 
+EMPTY_REPLY_NUDGES = 2
+"""How many times `empty_reply_stop_check` asks again before letting an empty turn end."""
+
+_EMPTY_REPLY_REASON = (
+    "Your last message was empty, so the user has received no answer. Reply now in plain text with the result of the work above. Do not call a tool."
+)
+
+
+def _visible_text(message: AnyMessage) -> str:
+    """The text of a message that a user would actually see (no reasoning blocks)."""
+    content = getattr(message, "content", "")
+    if isinstance(content, str):
+        return content
+    parts: list[str] = []
+    for block in content or []:
+        if isinstance(block, str):
+            parts.append(block)
+        elif isinstance(block, dict) and block.get("type") == "text":
+            parts.append(str(block.get("text", "")))
+    return "".join(parts)
+
+
+def empty_reply_stop_check(ctx: StopContext) -> StopDecision | None:
+    """Refuse a turn that ends on an assistant message with nothing in it.
+
+    Small local models do this regularly: after a run of tool calls the final
+    message comes back with no text and no tool call, the turn ends, and the
+    user is shown a successful run with no answer. The model usually has the
+    answer and says it when asked once more.
+
+    Asks at most `EMPTY_REPLY_NUDGES` times per turn, then lets the turn end.
+
+    Args:
+        ctx: The stop context.
+
+    Returns:
+        A blocking decision when the final assistant message is empty, else `None`.
+    """
+    if ctx.continuation >= EMPTY_REPLY_NUDGES or not ctx.messages:
+        return None
+    last = ctx.messages[-1]
+    if getattr(last, "type", None) != "ai" or getattr(last, "tool_calls", None):
+        return None
+    if _visible_text(last).strip():
+        return None
+    return StopDecision(block=True, reason=_EMPTY_REPLY_REASON)
+
+
 def command_stop_check(
     backend: Any,
     command: str,

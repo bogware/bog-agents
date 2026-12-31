@@ -109,6 +109,42 @@ def _remap_file_info_path(fi: FileInfo, route_prefix: str) -> FileInfo:
     )
 
 
+_MISS_LISTING_LIMIT = 5
+
+
+def _is_missing_file_error(result: object) -> bool:
+    """Whether a rendered `read` result is a backend's "file not found" error."""
+    return isinstance(result, str) and result.startswith("Error: File '") and result.rstrip().endswith("not found")
+
+
+def _describe_routed_miss(result: str, file_path: str, stripped_key: str, listing: object) -> str:
+    """Rewrite a routed backend's "not found" so the caller can act on it.
+
+    The routed backend only saw the path with its route prefix removed, so its
+    error named a path the caller never asked for (`/abc` for
+    `/large_tool_results/abc`). Name the path that was asked for, and list
+    what the route does hold: the usual cause is a mistyped name.
+
+    Args:
+        result: The routed backend's error text.
+        file_path: The path the caller passed.
+        stripped_key: The same path with the route prefix removed.
+        listing: The routed backend's root listing, or `None` when unavailable.
+
+    Returns:
+        The error text for the caller.
+    """
+    message = result.replace(f"'{stripped_key}'", f"'{file_path}'", 1)
+    prefix = file_path[: len(file_path) - len(stripped_key)] if file_path.endswith(stripped_key) else ""
+    names = sorted(str(entry.get("path", "")).lstrip("/") for entry in (getattr(listing, "entries", None) or []) if not entry.get("is_dir"))
+    names = [name for name in names if name]
+    if not names:
+        return message
+    shown = ", ".join(f"{prefix}/{name}" for name in names[-_MISS_LISTING_LIMIT:])
+    more = f" (and {len(names) - _MISS_LISTING_LIMIT} more)" if len(names) > _MISS_LISTING_LIMIT else ""
+    return f"{message}. Files there: {shown}{more}"
+
+
 def _route_for_path(
     *,
     default: BackendProtocol,
@@ -398,7 +434,14 @@ class CompositeBackend(BackendProtocol):
             Formatted file content with line numbers, or error message.
         """
         backend, stripped_key = self._get_backend_and_key(file_path)
-        return backend.read(stripped_key, offset=offset, limit=limit)
+        result = backend.read(stripped_key, offset=offset, limit=limit)
+        if stripped_key != file_path and _is_missing_file_error(result):
+            try:
+                listing = backend.ls("/")
+            except Exception:  # noqa: BLE001 - a failed listing must not replace the read error
+                listing = None
+            return _describe_routed_miss(result, file_path, stripped_key, listing)
+        return result
 
     async def aread(
         self,
@@ -408,7 +451,14 @@ class CompositeBackend(BackendProtocol):
     ) -> str:
         """Async version of read."""
         backend, stripped_key = self._get_backend_and_key(file_path)
-        return await backend.aread(stripped_key, offset=offset, limit=limit)
+        result = await backend.aread(stripped_key, offset=offset, limit=limit)
+        if stripped_key != file_path and _is_missing_file_error(result):
+            try:
+                listing = await backend.als("/")
+            except Exception:  # noqa: BLE001 - a failed listing must not replace the read error
+                listing = None
+            return _describe_routed_miss(result, file_path, stripped_key, listing)
+        return result
 
     def grep(
         self,

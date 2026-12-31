@@ -11,7 +11,7 @@ Two per-`ToolMessage` paths:
 - `read_file` tool result: head-slice the content and append a notice pointing
     back to the original `file_path` argument. No new backend write is needed
     because the original file already lives at that path.
-- Any other tool result: full offload to `{large_tool_results_prefix}/{tool_call_id}`
+- Any other tool result: full offload to `{large_tool_results_prefix}/{offload_file_name(tool_call_id)}`
     via the shared eviction helper, then replace the message with a
     `TOO_LARGE_TOOL_MSG` stub.
 
@@ -242,7 +242,7 @@ def _clip_overflow_tail(
     Engages only when `preserved_messages` ends with consecutive `ToolMessage`
     objects whose combined token count reaches
     `_derive_overflow_clip_threshold_tokens()`. Each large tool result is written
-    under `{large_tool_results_prefix}/{tool_call_id}` and replaced in-place by an
+    under `{large_tool_results_prefix}/{offload_file_name(tool_call_id)}` and replaced in-place by an
     offload-pointer `ToolMessage`.
 
     Args:

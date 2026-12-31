@@ -47,8 +47,8 @@ from bog_agents.backends.protocol import (
 )
 from bog_agents.backends.utils import (
     format_grep_matches,
+    offload_file_name,
     regex_literal_hint,
-    sanitize_tool_call_id,
     truncate_if_too_long,
     validate_path,
 )
@@ -1078,7 +1078,7 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
     def _artifact_path(self, resolved_backend: BackendProtocol, tool_call_id: str) -> str:
         """Build the storage path for an offloaded tool result."""
         artifact_root = self._resolve_artifacts_root(resolved_backend)
-        sanitized_id = sanitize_tool_call_id(tool_call_id)
+        sanitized_id = offload_file_name(tool_call_id)
         if artifact_root == "/":
             return f"/{sanitized_id}"
         return f"{artifact_root}/{sanitized_id}"

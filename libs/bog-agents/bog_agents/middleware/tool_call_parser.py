@@ -52,7 +52,7 @@ import logging
 import re
 import shlex
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from langchain.agents.middleware.types import (
@@ -465,6 +465,96 @@ def _required_fields_of_tool(tool: Any) -> list[str]:
     return []
 
 
+# ---------------------------------------------------------------------------
+# Tool calls the runtime itself could not parse
+# ---------------------------------------------------------------------------
+
+_UNPARSED_TOOL_CALL = re.compile(r"error parsing tool call: raw='(?P<raw>.*)', err=", re.DOTALL)
+"""Ollama's HTTP 500 when the model wrote something other than JSON in a tool call.
+
+The text is not quoted by the runtime, so the match runs to the *last*
+`', err=`: the model's own apostrophes are part of `raw`.
+"""
+
+
+def unparsed_tool_call_text(exc: BaseException) -> str | None:
+    """Return the text a runtime could not parse as a tool call.
+
+    Args:
+        exc: An exception raised by the model call.
+
+    Returns:
+        What the model wrote, when `exc` is that failure, else `None`.
+    """
+    match = _UNPARSED_TOOL_CALL.search(str(exc))
+    return match.group("raw") if match else None
+
+
+def _split_trailing_arguments(raw: str) -> tuple[str, dict[str, Any] | None]:
+    """Split `raw` into the prose before a closing JSON object and that object."""
+    text = raw.strip()
+    start = text.find("{") if text.endswith("}") else -1
+    while start != -1:
+        try:
+            candidate = json.loads(text[start:])
+        except ValueError:
+            start = text.find("{", start + 1)
+            continue
+        if isinstance(candidate, dict):
+            return text[:start].strip(), candidate
+        break
+    return text, None
+
+
+def _tool_signature(tool: Any) -> tuple[str, set[str], set[str]] | None:
+    """Name, accepted argument names and required argument names of a bound tool."""
+    try:
+        if isinstance(tool, dict):
+            spec = tool.get("function", tool)
+            name, schema = spec.get("name"), spec.get("parameters") or {}
+        else:
+            name, schema = getattr(tool, "name", None), getattr(tool, "tool_call_schema", None)
+            if schema is not None and not isinstance(schema, dict):
+                schema = schema.model_json_schema()
+        if not isinstance(name, str) or not isinstance(schema, dict):
+            return None
+        return name, set(schema.get("properties") or {}), set(schema.get("required") or [])
+    except Exception:
+        # A tool with an unreadable schema is simply not a candidate.
+        return None
+
+
+def salvage_unparsed_tool_call(raw: str, tools: Sequence[Any]) -> AIMessage | None:
+    """Turn text a runtime refused as a tool call into the message the model meant.
+
+    A model trained on a channel format (`gpt-oss` is one) sometimes writes
+    prose where only JSON arguments belong. Two shapes account for what has
+    been recorded:
+
+    - prose, then the arguments: `Let's list it.{"path": "/src"}`. The
+      runtime's error does not say which tool was being called, so the
+      arguments must fit exactly one bound tool (every required name present,
+      no unknown name). Anything less certain is not guessed at.
+    - prose and nothing else: the model's reply, written in the wrong place.
+
+    Args:
+        raw: The text the runtime could not parse.
+        tools: The tools bound to the request.
+
+    Returns:
+        The recovered message, or `None` when the intent is not clear.
+    """
+    prose, args = _split_trailing_arguments(raw)
+    if args is None:
+        return AIMessage(content=prose) if prose else None
+    signatures = [sig for sig in map(_tool_signature, tools) if sig is not None]
+    names = sorted({name for name, accepted, required in signatures if required <= set(args) <= accepted})
+    if len(names) != 1:
+        return None
+    call = {"id": f"call_{uuid.uuid4().hex[:12]}", "name": names[0], "args": args, "type": "tool_call"}
+    return AIMessage(content=prose, tool_calls=[call])
+
+
 def _strip_bare_object(text: str) -> tuple[_ParsedCall, str] | None:
     """Recover a tool call when the entire message body is one JSON object.
 
@@ -761,7 +851,13 @@ class ToolCallParserMiddleware(AgentMiddleware[ToolCallParserState, ContextT, Re
         call_next: Callable[[ModelRequest], ModelResponse],
     ) -> ModelResponse:
         """Run the model call, then post-process the response."""
-        response = call_next(request)
+        try:
+            response = call_next(request)
+        except Exception as exc:
+            salvaged = self._salvage(exc, request)
+            if salvaged is None:
+                raise
+            response = salvaged
         return self._maybe_recover(response)
 
     async def awrap_model_call(
@@ -770,8 +866,38 @@ class ToolCallParserMiddleware(AgentMiddleware[ToolCallParserState, ContextT, Re
         call_next: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
         """Async variant of `wrap_model_call`."""
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            salvaged = self._salvage(exc, request)
+            if salvaged is None:
+                raise
+            response = salvaged
         return self._maybe_recover(response)
+
+    def _salvage(self, exc: Exception, request: ModelRequest) -> ModelResponse | None:
+        """Recover the model's message from a runtime's "could not parse tool call" failure.
+
+        This is a last resort: a retry middleware placed inside this one has
+        already had its attempts by the time the exception arrives here.
+
+        Args:
+            exc: The exception the model call raised.
+            request: The request that produced it.
+
+        Returns:
+            A response carrying the recovered message, or `None` to re-raise.
+        """
+        raw = unparsed_tool_call_text(exc)
+        if raw is None:
+            return None
+        message = salvage_unparsed_tool_call(raw, list(getattr(request, "tools", None) or []))
+        if message is None:
+            return None
+        if self._log_recoveries:
+            recovered = ", ".join(call["name"] for call in message.tool_calls) or "a text reply"
+            logger.info("Recovered %s from a tool call the runtime could not parse", recovered)
+        return ModelResponse(result=[message])
 
     def wrap_tool_call(
         self,

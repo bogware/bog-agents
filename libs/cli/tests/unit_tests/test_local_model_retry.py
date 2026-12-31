@@ -115,3 +115,126 @@ class TestLocalModelRetry:
         with pytest.raises(ResponseError):
             await middleware.awrap_model_call(object(), _model)  # type: ignore[arg-type]
         assert len(calls) == 1
+
+
+def _stop_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The checks carried by the built agent's stop gate (empty when there is none)."""
+    from bog_agents import graph as graph_module
+    from bog_agents.middleware.stop_gate import StopGateMiddleware
+
+    gates: list[Any] = []
+    original = graph_module._validate_middleware_ordering
+
+    def _spy(middleware_list: list[Any]) -> None:
+        gates.extend(m for m in middleware_list if isinstance(m, StopGateMiddleware))
+        return original(middleware_list)
+
+    monkeypatch.setattr(graph_module, "_validate_middleware_ordering", _spy)
+    _build(tmp_path)
+    assert len(gates) <= 1
+    return list(gates[0]._checks) if gates else []
+
+
+class TestEmptyReplyGate:
+    def test_a_local_model_is_asked_again_after_an_empty_reply(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from bog_agents.middleware.stop_gate import empty_reply_stop_check
+
+        monkeypatch.setattr(agent_module.settings, "model_provider", "ollama")
+        monkeypatch.delenv("BOG_AGENTS_STOP_GATE_CHECKS", raising=False)
+
+        assert _stop_checks(tmp_path, monkeypatch) == [empty_reply_stop_check]
+
+    def test_a_hosted_model_gets_no_gate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(agent_module.settings, "model_provider", "anthropic")
+        monkeypatch.delenv("BOG_AGENTS_STOP_GATE_CHECKS", raising=False)
+
+        assert _stop_checks(tmp_path, monkeypatch) == []
+
+    def test_configured_command_checks_share_the_one_gate(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from bog_agents.middleware.stop_gate import empty_reply_stop_check
+
+        monkeypatch.setattr(agent_module.settings, "model_provider", "ollama")
+        monkeypatch.setenv("BOG_AGENTS_STOP_GATE_CHECKS", "true; echo ok")
+
+        checks = _stop_checks(tmp_path, monkeypatch)
+
+        assert checks[0] is empty_reply_stop_check
+        assert len(checks) == 3
+
+
+def _assembled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[list[str], list[Any]]:
+    """Middleware class names (outermost first) and every tool bound to a real Ollama session."""
+    from bog_agents import graph as graph_module
+
+    seen: dict[str, Any] = {}
+    original = graph_module._langchain_create_agent
+
+    def _spy(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - forwards langchain's own signature
+        middleware = list(kwargs.get("middleware") or [])
+        seen["names"] = [type(m).__name__ for m in middleware]
+        seen["tools"] = [
+            *(kwargs.get("tools") or []),
+            *(t for m in middleware for t in (getattr(m, "tools", None) or [])),
+        ]
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(agent_module.settings, "model_provider", "ollama")
+    monkeypatch.setattr(graph_module, "_langchain_create_agent", _spy)
+    _build(tmp_path)
+    return seen["names"], seen["tools"]
+
+
+class TestUnparsedToolCallRecovery:
+    def test_recovery_sits_outside_the_retry(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        names, _ = _assembled(tmp_path, monkeypatch)
+
+        assert names.index("ToolCallParserMiddleware") < names.index(
+            "ProviderRetryMiddleware"
+        )
+
+    @pytest.mark.parametrize(
+        ("raw", "tool_name"),
+        [
+            (
+                'Search for it.{"path":"", "glob":"**/*.py","pattern":"FAILED","output_mode":"content"}',
+                "grep",
+            ),
+            ('Run it.{"command": "python noisy.py"}', "execute"),
+        ],
+    )
+    def test_a_call_only_one_session_tool_accepts_is_recovered(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: str, tool_name: str
+    ) -> None:
+        from bog_agents.middleware.tool_call_parser import salvage_unparsed_tool_call
+
+        _, tools = _assembled(tmp_path, monkeypatch)
+        message = salvage_unparsed_tool_call(raw, tools)
+
+        assert message is not None
+        assert [call["name"] for call in message.tool_calls] == [tool_name]
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            'Read it.{"file_path": "/src/app.py"}',  # also fits `delete`
+            'List it.{"path": "/large_tool_results"}',  # also fits two git tools
+        ],
+    )
+    def test_a_call_several_session_tools_accept_is_never_guessed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: str
+    ) -> None:
+        from bog_agents.middleware.tool_call_parser import salvage_unparsed_tool_call
+
+        _, tools = _assembled(tmp_path, monkeypatch)
+
+        assert salvage_unparsed_tool_call(raw, tools) is None

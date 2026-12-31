@@ -459,6 +459,33 @@ def update_file_data(file_data: FileData | dict[str, Any], content: str) -> dict
 # ---------------------------------------------------------------------------
 
 
+OFFLOAD_NAME_MAX_ID = 20
+"""Tool-call ids longer than this are shortened when naming an offloaded result."""
+
+
+def offload_file_name(tool_call_id: str) -> str:
+    """Name the file an oversized tool result is saved under.
+
+    The model has to copy this name back to read the result. Providers issue
+    ids of 29 to 36 characters (`toolu_01...`, `call_...`, a UUID from
+    Ollama), and a small model gets one wrong about as often as it gets it
+    right, then spends turns on files that do not exist. Long ids are cut to
+    their last eight characters, where their random part is; short ids are
+    used as they are.
+
+    Args:
+        tool_call_id: The id of the tool call that produced the result.
+
+    Returns:
+        A file name of at most `OFFLOAD_NAME_MAX_ID` characters, free of
+            path separators.
+    """
+    sanitized = sanitize_tool_call_id(tool_call_id)
+    if len(sanitized) <= OFFLOAD_NAME_MAX_ID:
+        return sanitized
+    return f"result-{sanitized[-8:]}"
+
+
 def sanitize_tool_call_id(tool_call_id: str) -> str:
     r"""Sanitize tool_call_id to prevent path traversal and separator issues.
 
