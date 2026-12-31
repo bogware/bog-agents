@@ -31,10 +31,16 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from bog_agents_cli._constants import SETTINGS_FILE_MAX_BYTES
+from bog_agents_cli._env_vars import bog_agents_home
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+def _user_config_dir(user_home: Path | None) -> Path:
+    """The user-level config directory: under `user_home` when given, else `bog_agents_home()`."""
+    return user_home / ".bog-agents" if user_home is not None else bog_agents_home()
 
 
 def load_layered_section(
@@ -60,13 +66,12 @@ def load_layered_section(
             ``.bog-agents/settings.json`` will be read AFTER the user
             home file.
         user_home: Override for the user home directory. Tests pass this;
-            production callers leave None to use ``Path.home()``.
+            production callers leave None to use `bog_agents_home()`.
 
     Returns:
         The cascade-merged value.
     """
-    home = user_home if user_home is not None else Path.home()
-    paths: list[Path] = [home / ".bog-agents" / "settings.json"]
+    paths: list[Path] = [_user_config_dir(user_home) / "settings.json"]
     if project_root is not None:
         paths.append(project_root / ".bog-agents" / "settings.json")
 
@@ -149,8 +154,7 @@ def save_user_section(
     """
     from bog_agents_cli.io_utils import atomic_write_text
 
-    home = user_home if user_home is not None else Path.home()
-    path = home / ".bog-agents" / "settings.json"
+    path = _user_config_dir(user_home) / "settings.json"
     data: dict[str, Any] = {}
     if path.is_file():
         try:

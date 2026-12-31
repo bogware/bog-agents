@@ -13,8 +13,8 @@ on top of that data plus extension-contributed commands loaded at runtime.
 from __future__ import annotations
 
 from difflib import get_close_matches
-from pathlib import Path
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli._spec import SlashCommandSpec
 from bog_agents_cli.commands import COMMANDS as _COMMANDS
 
@@ -59,7 +59,7 @@ def _load_dynamic_extension_specs() -> tuple[SlashCommandSpec, ...]:
     try:
         from bog_agents_cli.extensibility import get_extension_commands
 
-        commands = get_extension_commands(Path.home() / ".bog-agents")
+        commands = get_extension_commands(bog_agents_home())
     except Exception:
         return ()
 

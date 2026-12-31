@@ -33,6 +33,8 @@ from typing import TYPE_CHECKING, Any
 from langchain.tools import ToolRuntime  # noqa: TC002  # runtime type hint consumed by pydantic via StructuredTool
 from langchain_core.tools import BaseTool, StructuredTool
 
+from bog_agents._home import bog_agents_home
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -43,12 +45,6 @@ _MAX_LIST = 50
 
 class DaemonUnavailableError(RuntimeError):
     """The daemon could not be reached (not running, wrong token, or refused)."""
-
-
-def bog_agents_home() -> Path:
-    """`$BOG_AGENTS_HOME` or `~/.bog-agents` (the same rule the CLI uses)."""
-    raw = os.environ.get("BOG_AGENTS_HOME", "").strip()
-    return Path(raw).expanduser() if raw else Path.home() / ".bog-agents"
 
 
 def default_token_path() -> Path:

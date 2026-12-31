@@ -17,6 +17,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 
@@ -495,7 +497,7 @@ def run_doctor() -> str:
                 checks.append(("PowerShell", "WARN", "pwsh/powershell not on PATH"))
 
     # 7. Config directory
-    config_dir = Path.home() / ".bog-agents"
+    config_dir = bog_agents_home()
     if config_dir.exists():
         hooks_file = config_dir / "hooks.json"
         config_file = config_dir / "config.toml"
@@ -561,7 +563,7 @@ def run_doctor() -> str:
     # 9b. MCP trust state — only evaluated for project-level configs (the
     # ones that need stdio approval). User-level configs at
     # ~/.bog-agents/.mcp.json are always trusted by design.
-    user_root = (Path.home() / ".bog-agents").resolve()
+    user_root = (bog_agents_home()).resolve()
 
     def _is_user_level(p: Path) -> bool:
         try:

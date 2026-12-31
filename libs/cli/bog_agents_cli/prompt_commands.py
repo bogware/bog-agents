@@ -28,6 +28,8 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 _ARGUMENTS_TOKEN = "$ARGUMENTS"
@@ -138,7 +140,7 @@ def discover_prompt_commands(
     """
     commands: dict[str, PromptCommand] = {}
     if include_user:
-        commands.update(_scan_dir(Path.home() / ".bog-agents" / "prompts", "user"))
+        commands.update(_scan_dir(bog_agents_home() / "prompts", "user"))
     project_root = Path(cwd) if cwd else Path.cwd()
     commands.update(_scan_dir(project_root / ".bog-agents" / "prompts", "project"))
     try:  # ROADMAP #73: workflow files load as /name beside the prompt commands

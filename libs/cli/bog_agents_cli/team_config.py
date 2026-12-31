@@ -35,6 +35,8 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 # ---------------------------------------------------------------------------
 # Data models
 # ---------------------------------------------------------------------------
@@ -203,7 +205,7 @@ def save_team_config(config: TeamSharedConfig, project_root: Path) -> None:
 
 def get_user_identity_path() -> Path:
     """Return the path to the user identity file."""
-    return Path.home() / ".bog-agents" / "identity.json"
+    return bog_agents_home() / "identity.json"
 
 
 def load_user_identity() -> UserIdentity:

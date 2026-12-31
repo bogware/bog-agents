@@ -476,7 +476,9 @@ class TestSlashCommands:
         from unittest.mock import patch
 
         try:
-            with patch("pathlib.Path.home", return_value=tmp_path):
+            with patch.dict(
+                "os.environ", {"BOG_AGENTS_HOME": str(tmp_path / ".bog-agents")}
+            ):
                 command_names = {name for name, _, _ in get_slash_commands()}
                 assert "/scout" in command_names
                 spec = get_command_spec("/survey")

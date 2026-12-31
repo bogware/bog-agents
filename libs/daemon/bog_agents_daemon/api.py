@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Request
 
+from bog_agents_daemon._paths import bog_agents_home
+
 if TYPE_CHECKING:
     from bog_agents_daemon.models import JobRun
     from bog_agents_daemon.scheduler import DaemonScheduler
@@ -38,7 +40,7 @@ from bog_agents_daemon.store import (
 logger = logging.getLogger(__name__)
 
 _DEFAULT_PORT = 7391
-_TOKEN_FILE = Path.home() / ".bog-agents" / "daemon" / "token"
+_TOKEN_FILE = bog_agents_home() / "daemon" / "token"
 
 
 # ---------------------------------------------------------------------------

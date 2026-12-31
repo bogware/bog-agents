@@ -45,6 +45,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -62,7 +64,7 @@ _PROJECT_MEMORY_FILENAMES: tuple[str, ...] = (
     ".bog-agents.md",
 )
 
-_DEFAULT_CONFIG_DIR = Path.home() / ".bog-agents"
+_DEFAULT_CONFIG_DIR = bog_agents_home()
 
 # Hard cap on the cascade depth — protects against pathological symlink
 # loops or absurdly deep working directories. The cascade also stops at

@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
 
@@ -78,11 +80,7 @@ _VALID_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
 def proposed_dir(*, skills_dir: Path | None = None) -> Path:
     """Return the directory where proposals live (creating it if needed)."""
-    base = (
-        skills_dir
-        if skills_dir is not None
-        else (Path.home() / ".bog-agents" / "skills")
-    )
+    base = skills_dir if skills_dir is not None else (bog_agents_home() / "skills")
     target = base / _PROPOSAL_DIR_NAME
     target.mkdir(parents=True, exist_ok=True)
     return target
@@ -132,11 +130,7 @@ def accept_proposal(
     Raises:
         FileNotFoundError: If no matching proposal exists.
     """
-    base = (
-        skills_dir
-        if skills_dir is not None
-        else (Path.home() / ".bog-agents" / "skills")
-    )
+    base = skills_dir if skills_dir is not None else (bog_agents_home() / "skills")
     src = base / _PROPOSAL_DIR_NAME / f"{proposal_id}.md"
     if not src.is_file():
         msg = f"no proposal '{proposal_id}' under {base}"
@@ -154,11 +148,7 @@ def reject_proposal(
     skills_dir: Path | None = None,
 ) -> bool:
     """Delete a pending proposal. Returns True if anything was removed."""
-    base = (
-        skills_dir
-        if skills_dir is not None
-        else (Path.home() / ".bog-agents" / "skills")
-    )
+    base = skills_dir if skills_dir is not None else (bog_agents_home() / "skills")
     src = base / _PROPOSAL_DIR_NAME / f"{proposal_id}.md"
     if not src.is_file():
         return False

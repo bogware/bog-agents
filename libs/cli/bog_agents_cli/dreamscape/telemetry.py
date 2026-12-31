@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.dreamscape.lifecycle import agent_state_dir
 
 logger = logging.getLogger(__name__)
@@ -292,7 +293,7 @@ def list_agents_with_telemetry() -> list[str]:
     """
     out: list[str] = []
     try:
-        agents_root = Path.home() / ".bog-agents" / "agents"
+        agents_root = bog_agents_home() / "agents"
         if not agents_root.exists():
             return out
         for child in agents_root.iterdir():

@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from bog_agents_daemon._paths import bog_agents_home
 from bog_agents_daemon.models import (
     AmbientJob,
     JobRun,
@@ -31,7 +32,7 @@ logger = logging.getLogger(__name__)
 # scheduler tick and API request handlers running in the same process.
 _jobs_lock = threading.Lock()
 
-_DAEMON_DIR = Path.home() / ".bog-agents" / "daemon"
+_DAEMON_DIR = bog_agents_home() / "daemon"
 _JOBS_FILE = _DAEMON_DIR / "jobs.json"
 _RUNS_DIR = _DAEMON_DIR / "runs"
 

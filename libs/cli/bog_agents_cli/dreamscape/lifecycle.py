@@ -44,6 +44,7 @@ from langchain.agents.middleware.types import (
     ModelResponse,
 )
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.dreamscape.config import (
     LifecycleConfig,
     is_emergency_disabled,
@@ -177,7 +178,7 @@ def dream_eligible(snapshot: LifecycleSnapshot, cfg: LifecycleConfig) -> bool:
 def agent_state_dir(agent_id: str) -> Path:
     """Return ``~/.bog-agents/agents/<agent_id>/`` (created on demand)."""
     safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in agent_id)
-    out = Path.home() / ".bog-agents" / "agents" / (safe or "default")
+    out = bog_agents_home() / "agents" / (safe or "default")
     with suppress(OSError):
         out.mkdir(parents=True, exist_ok=True)
     return out

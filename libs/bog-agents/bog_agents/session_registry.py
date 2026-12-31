@@ -22,6 +22,8 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from bog_agents._home import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 STATES = ("starting", "idle", "busy", "detached", "draining", "exited")
@@ -36,7 +38,7 @@ _AGE_UNITS = ((90.0, 1.0, "s"), (5400.0, 60.0, "m"), (172800.0, 3600.0, "h"))
 def default_registry_dir() -> Path:
     """`~/.bog-agents/sessions`, or `$BOG_AGENTS_SESSIONS_DIR` (tests, containers)."""
     override = os.environ.get("BOG_AGENTS_SESSIONS_DIR")
-    return Path(override) if override else Path.home() / ".bog-agents" / "sessions"
+    return Path(override) if override else bog_agents_home() / "sessions"
 
 
 @dataclass

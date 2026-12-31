@@ -221,6 +221,8 @@ class TestLifecycleSnapshotRoundtrip:
         from bog_agents_cli.dreamscape import lifecycle as lc_mod
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         snap = lc_mod.LifecycleSnapshot(
             agent_id="alpha",
             imagination=12.5,
@@ -238,6 +240,8 @@ class TestLifecycleSnapshotRoundtrip:
         from bog_agents_cli.dreamscape import lifecycle as lc_mod
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         fresh = lc_mod.load_snapshot("brand-new")
         assert fresh.agent_id == "brand-new"
         assert fresh.imagination == 0.0
@@ -397,6 +401,7 @@ class TestDreamScheduler:
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         from bog_agents_cli.dreamscape import scheduler as sched_mod
 
         sched_mod.clear_registry()
@@ -594,6 +599,7 @@ class TestDreamCompleteCallback:
         monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.setenv("USERPROFILE", str(tmp_path))
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         from bog_agents_cli.dreamscape import scheduler as _s
 
         _s._GLOBAL_SCHEDULERS.clear()
@@ -916,6 +922,7 @@ class TestDashboardRuntimeActiveConfig:
     @pytest.fixture(autouse=True)
     def _isolated_home(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         from bog_agents_cli.dreamscape import config as ds_config
 
         ds_config.clear_cache()
@@ -1105,6 +1112,8 @@ class TestDreamExcerptSampling:
         from bog_agents_cli.dreamscape import dream_engine
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         agent_dir = tmp_path / ".bog-agents" / "agents" / "alpha" / "dreams"
         agent_dir.mkdir(parents=True, exist_ok=True)
         (agent_dir / "20260512-100000.md").write_text(
@@ -1124,6 +1133,8 @@ class TestDreamExcerptSampling:
         from bog_agents_cli.dreamscape.dream_engine import sample_dream_excerpts
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         assert sample_dream_excerpts("nobody-here", count=3) == []
 
 
@@ -1141,6 +1152,8 @@ class TestImaginationGating:
         from bog_agents_cli.dreamscape.imagination import ImaginationMiddleware
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         snap = lc_mod.LifecycleSnapshot(
             agent_id="alpha", imagination=0.0, consecutive_tool_failures=10
         )
@@ -1164,6 +1177,8 @@ class TestImaginationGating:
         from bog_agents_cli.dreamscape.imagination import ImaginationMiddleware
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         snap = lc_mod.LifecycleSnapshot(
             agent_id="beta", imagination=5.0, consecutive_tool_failures=5
         )
@@ -1186,6 +1201,8 @@ class TestImaginationGating:
         from bog_agents_cli.dreamscape.imagination import ImaginationMiddleware
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         snap = lc_mod.LifecycleSnapshot(
             agent_id="gamma",
             imagination=50.0,
@@ -1278,6 +1295,8 @@ class TestImaginationGating:
         from bog_agents_cli.dreamscape.imagination import ImaginationMiddleware
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
 
         # Seed a dream so sample_dream_excerpts has something to return.
         dreams_dir = lc_mod.agent_state_dir("delta") / "dreams"
@@ -1374,6 +1393,7 @@ class TestDreamscapeRunner:
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         from bog_agents_cli.dreamscape import scheduler as sched_mod
 
         sched_mod.clear_registry()
@@ -1515,6 +1535,7 @@ class TestDreamsPerDayCap:
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
 
     def _make_dream_files(
         self, agent_id: str, n: int, *, age_seconds: float = 0.0
@@ -1703,6 +1724,8 @@ class TestDomainClassifier:
         )
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         body = "Help debug code, write tests, and refactor Python modules."
         assert capture_agent_profile("alpha", body) is True
         assert load_agent_profile("alpha") == body
@@ -1717,6 +1740,8 @@ class TestDomainClassifier:
         )
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         body = "x" * (_MAX_PROFILE_CHARS + 5_000)
         capture_agent_profile("beta", body)
         loaded = load_agent_profile("beta")
@@ -1731,6 +1756,8 @@ class TestDomainClassifier:
         )
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         capture_agent_profile(
             "gamma",
             "Coding assistant: help refactor Python, debug stack traces, "
@@ -1783,6 +1810,7 @@ class TestTelemetry:
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
 
     def test_record_and_iter_round_trips(self) -> None:
         from bog_agents_cli.dreamscape.telemetry import iter_events, record_event
@@ -1936,6 +1964,7 @@ class TestDreamscapeEnableCommand:
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         for var in (
             "BOG_AGENTS_DREAMSCAPE",
             "BOG_AGENTS_DREAMSCAPE_DISABLE",
@@ -2093,6 +2122,7 @@ class TestTelemetryExporter:
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
 
     def test_list_agents_with_telemetry_returns_only_logged(self) -> None:
         from bog_agents_cli.dreamscape.lifecycle import agent_state_dir
@@ -2205,6 +2235,7 @@ class TestContentRouting:
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
 
     def _write_dream(
         self, agent_id: str, slug: str, category: str, title: str = "stub"
@@ -2297,6 +2328,8 @@ class TestContentRouting:
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
 
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
+
         self._write_dream("epsilon", "ec-a", "engineering-craft", title="EC Alpha")
         self._write_dream("epsilon", "myth-a", "myth", title="Myth Alpha")
 
@@ -2374,6 +2407,8 @@ class TestContentRouting:
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
 
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
+
         # Only EC dreams — no myth dreams to satisfy a creative filter.
         self._write_dream("zeta", "ec-a", "engineering-craft", title="EC Alpha")
 
@@ -2439,6 +2474,7 @@ class TestLLMClassifierFallback:
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
 
     async def test_llm_classifier_parses_engineering_verdict(self) -> None:
         from bog_agents_cli.dreamscape.domain import classify_agent_domain_llm_async
@@ -2686,6 +2722,8 @@ class TestPromptRouting:
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
 
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
+
         # Pre-seed a dream so sample_dream_excerpts returns content.
         dreams_dir = lc_mod.agent_state_dir("zeta") / "dreams"
         dreams_dir.mkdir(parents=True, exist_ok=True)
@@ -2797,6 +2835,8 @@ class TestPromptRouting:
         from bog_agents_cli.dreamscape.imagination import ImaginationMiddleware
 
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         dreams_dir = lc_mod.agent_state_dir("eta") / "dreams"
         dreams_dir.mkdir(parents=True, exist_ok=True)
         (dreams_dir / "00000000000001-fixture.md").write_text(
@@ -2866,6 +2906,7 @@ class TestConstitutionViolationsLog:
     @pytest.fixture(autouse=True)
     def _isolated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path, raising=False)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
 
     def test_record_then_load_round_trips(self) -> None:
         from bog_agents_cli.dreamscape.violations import (

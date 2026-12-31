@@ -7,14 +7,15 @@ import json
 import logging
 import urllib.error
 import urllib.request
-from pathlib import Path
 from typing import Any
+
+from bog_agents_cli._env_vars import bog_agents_home
 
 logger = logging.getLogger(__name__)
 
 _DAEMON_URL = "http://127.0.0.1:7391"
-_TOKEN_FILE = Path.home() / ".bog-agents" / "daemon" / "token"
-_PID_FILE = Path.home() / ".bog-agents" / "daemon" / "daemon.pid"
+_TOKEN_FILE = bog_agents_home() / "daemon" / "token"
+_PID_FILE = bog_agents_home() / "daemon" / "daemon.pid"
 
 
 def is_daemon_running() -> bool:

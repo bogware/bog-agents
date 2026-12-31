@@ -33,6 +33,7 @@ import shlex
 import time
 from pathlib import Path
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.causal.ledger import (
     CausalEvent,
     EventKind,
@@ -322,7 +323,7 @@ def _resolve_key(explicit: Path | None) -> KeyMaterial:
 
 
 def _default_key_path() -> Path:
-    return Path.home() / ".bog-agents" / _DEFAULT_KEY_FILENAME
+    return bog_agents_home() / _DEFAULT_KEY_FILENAME
 
 
 def _resolve_output_path(

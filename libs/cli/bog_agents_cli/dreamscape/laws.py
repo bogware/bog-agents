@@ -41,6 +41,7 @@ from langchain.agents.middleware.types import (
 )
 from langchain_core.messages import AIMessage
 
+from bog_agents_cli._env_vars import expand_home_path
 from bog_agents_cli.dreamscape.config import LawsConfig, is_emergency_disabled
 
 logger = logging.getLogger(__name__)
@@ -279,7 +280,7 @@ def _read_rule_file(path: Path) -> list[Rule]:
 
 def _candidate_paths(spec: str, *, project_root: Path) -> list[Path]:
     """Yield candidate paths in priority order (project first, user fallback)."""
-    user_path = Path(spec).expanduser()
+    user_path = expand_home_path(spec)
     paths: list[Path] = []
     # Project-level override: same filename but inside the cwd's
     # ``.bog-agents`` directory.

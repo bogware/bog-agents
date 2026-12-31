@@ -16,6 +16,7 @@ from textual.reactive import reactive
 from textual.widgets import Static, TextArea
 from textual.widgets.text_area import Selection
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.config import (
     COLORS,
     MODE_DISPLAY_GLYPHS,
@@ -1332,7 +1333,7 @@ class ChatInput(Vertical):
 
         # Set up history manager
         if history_file is None:
-            history_file = Path.home() / ".bog-agents" / "history.jsonl"
+            history_file = bog_agents_home() / "history.jsonl"
         self._history = HistoryManager(history_file)
 
     def compose(self) -> ComposeResult:

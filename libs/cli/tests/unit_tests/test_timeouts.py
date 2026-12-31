@@ -87,6 +87,7 @@ class TestLoadCascade:
             json.dumps({"timeouts": {"model_read_seconds": 1234}})
         )
         monkeypatch.setattr(Path, "home", lambda: home)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(home / ".bog-agents"))
         settings = load_timeout_settings()
         assert settings.model_read_seconds == 1234
         # Defaults preserved for unset fields — remote stays disabled.
@@ -106,6 +107,7 @@ class TestLoadCascade:
             json.dumps({"timeouts": {"model_read_seconds": 2000}})
         )
         monkeypatch.setattr(Path, "home", lambda: home)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(home / ".bog-agents"))
         settings = load_timeout_settings(project_root=project)
         # Project overrides the user value.
         assert settings.model_read_seconds == 2000

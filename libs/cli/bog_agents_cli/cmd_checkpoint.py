@@ -7,7 +7,9 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 
-_CHECKPOINTS_PATH: Path = Path.home() / ".bog-agents" / "checkpoints.json"
+from bog_agents_cli._env_vars import bog_agents_home
+
+_CHECKPOINTS_PATH: Path = bog_agents_home() / "checkpoints.json"
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 

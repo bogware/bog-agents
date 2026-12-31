@@ -8,6 +8,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Required, TypedDict, cast
 
+from bog_agents._home import bog_agents_home
+
 if TYPE_CHECKING:
     from langchain_anthropic import ChatAnthropic
 
@@ -1288,7 +1290,7 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
 
         from bog_agents.action_log import ActionLog, ActionLogMiddleware
 
-        _log_dir = Path(f.action_log_dir) if f.action_log_dir else Path.home() / ".bog-agents" / "action-log"
+        _log_dir = Path(f.action_log_dir) if f.action_log_dir else bog_agents_home() / "action-log"
         _run_id = f.action_log_run_id or _uuid.uuid4().hex[:12]
         agents_middleware.append(ActionLogMiddleware(ActionLog(_log_dir / f"{_run_id}.jsonl", run_id=_run_id), price=_price_tokens))
     if f.otel_endpoint:

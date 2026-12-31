@@ -15,6 +15,8 @@ import os
 import time
 from typing import TYPE_CHECKING, Any
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
@@ -152,9 +154,8 @@ def _server_log_hint(url: str) -> str:
         port = parsed.port
         if port is None:
             return ""
-        from pathlib import Path as _Path
 
-        log_path = _Path.home() / ".bog-agents" / "logs" / f"server-{port}.log"
+        log_path = bog_agents_home() / "logs" / f"server-{port}.log"
         if not log_path.exists() or log_path.stat().st_size == 0:
             return f"\nServer log: {log_path} (empty)"
         max_bytes = 1500

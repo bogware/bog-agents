@@ -282,6 +282,28 @@ def bog_agents_home() -> Path:
     return Path.home() / ".bog-agents"
 
 
+def expand_home_path(spec: str) -> Path:
+    """Expand a configured path, keeping `~/.bog-agents/...` under `bog_agents_home()`.
+
+    Settings whose default is written as `~/.bog-agents/<file>` (the dreamscape
+    law files, the shared-memory database) would otherwise ignore
+    `BOG_AGENTS_HOME`. Any other path is expanded as usual.
+
+    Args:
+        spec: The path as written in a config file or default.
+
+    Returns:
+        The expanded path.
+    """
+    normalised = spec.strip().replace("\\", "/")
+    prefix = "~/.bog-agents"
+    if normalised == prefix:
+        return bog_agents_home()
+    if normalised.startswith(prefix + "/"):
+        return bog_agents_home() / normalised[len(prefix) + 1 :]
+    return Path(spec).expanduser()
+
+
 # ---------------------------------------------------------------------------
 # Shared boolean parsing helpers.
 # ---------------------------------------------------------------------------

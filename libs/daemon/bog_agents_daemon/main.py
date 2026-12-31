@@ -12,6 +12,7 @@ from typing import Any
 
 import uvicorn
 
+from bog_agents_daemon._paths import bog_agents_home
 from bog_agents_daemon.api import create_app
 from bog_agents_daemon.runner import run_job
 from bog_agents_daemon.scheduler import DaemonScheduler
@@ -20,8 +21,8 @@ from bog_agents_daemon.store import load_jobs, reconcile_orphaned_runs
 logger = logging.getLogger(__name__)
 
 _DEFAULT_PORT = 7391
-_TOKEN_FILE = Path.home() / ".bog-agents" / "daemon" / "token"
-_PID_FILE = Path.home() / ".bog-agents" / "daemon" / "daemon.pid"
+_TOKEN_FILE = bog_agents_home() / "daemon" / "token"
+_PID_FILE = bog_agents_home() / "daemon" / "daemon.pid"
 
 
 def _generate_token() -> str:

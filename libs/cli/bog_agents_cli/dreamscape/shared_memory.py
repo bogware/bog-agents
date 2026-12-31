@@ -46,6 +46,7 @@ from langchain.agents.middleware.types import (
     ModelResponse,
 )
 
+from bog_agents_cli._env_vars import expand_home_path
 from bog_agents_cli.dreamscape.config import (
     SharedMemoryConfig,
     is_emergency_disabled,
@@ -233,7 +234,7 @@ def build_backend(cfg: SharedMemoryConfig) -> SharedMemoryBackend:
     """Construct the configured backend; fall back to no-op on failure."""
     backend = (cfg.backend or "sqlite").strip().lower()
     if backend == "sqlite":
-        return SQLiteSharedMemory(Path(cfg.sqlite_path).expanduser())
+        return SQLiteSharedMemory(expand_home_path(cfg.sqlite_path))
     if backend in {"postgres", "redis", "dynamo"}:
         return NoopSharedMemory(
             f"backend {backend!r} requires an adapter package that's not installed"

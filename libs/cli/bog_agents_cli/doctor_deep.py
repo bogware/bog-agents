@@ -34,6 +34,8 @@ from pathlib import Path
 
 from bog_agents.git_env import hardened_git_env
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 
@@ -94,7 +96,7 @@ def _probe_python() -> Probe:
 
 
 def _probe_user_agents_dir_writable() -> Probe:
-    home = Path.home() / ".bog-agents"
+    home = bog_agents_home()
     try:
         home.mkdir(parents=True, exist_ok=True)
         probe_file = home / ".doctor-probe"
@@ -245,7 +247,7 @@ def _tcp_probe(name: str, host: str, port: int) -> Probe:
 
 
 def _probe_mcp_config() -> Probe:
-    cfg = Path.home() / ".bog-agents" / ".mcp.json"
+    cfg = bog_agents_home() / ".mcp.json"
     if not cfg.is_file():
         return Probe(
             name="mcp-config", status="ok", detail="no MCP config (none required)"
@@ -286,7 +288,7 @@ def _probe_settings_files() -> Probe:
     found = []
     issues = []
     for label, path in [
-        ("user", Path.home() / ".bog-agents" / "settings.json"),
+        ("user", bog_agents_home() / "settings.json"),
         ("project", Path.cwd() / ".bog-agents" / "settings.json"),
     ]:
         if not path.is_file():
@@ -310,7 +312,7 @@ def _probe_settings_files() -> Probe:
 
 
 def _probe_panic_dir() -> Probe:
-    crash = Path.home() / ".bog-agents" / "crash"
+    crash = bog_agents_home() / "crash"
     if not crash.exists():
         return Probe(name="crash-dumps", status="ok", detail="no recent panics")
     files = sorted(crash.glob("*.log"), reverse=True)

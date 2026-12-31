@@ -14,11 +14,13 @@ import logging
 import shutil
 from pathlib import Path
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 # Path to the bundled defaults directory (inside the installed package)
 _DEFAULTS_DIR = Path(__file__).parent / "defaults"
-_BOG_DIR = Path.home() / ".bog-agents"
+_BOG_DIR = bog_agents_home()
 _PROMPTS_PATH = _BOG_DIR / "prompt_library.toml"
 _PIPELINES_DIR = _BOG_DIR / "pipelines"
 

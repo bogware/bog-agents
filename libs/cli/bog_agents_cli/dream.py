@@ -32,6 +32,7 @@ from pathlib import Path
 
 import tomli_w
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.feature_helpers import (
     _git,
     feature_state_dir,
@@ -403,7 +404,7 @@ def render_daemon_job_yaml(*, cron: str = "0 3 * * *", working_dir: str = ".") -
         f"  - type: cron\n    cron: {cron!r}\n"
         "outputs:\n"
         "  - target: file\n"
-        f"    file_path: '{Path.home() / '.bog-agents' / 'dreams' / 'daemon-{run_id}.md'}'\n"
+        f"    file_path: '{bog_agents_home() / 'dreams' / 'daemon-{run_id}.md'}'\n"
         "    append: false\n"
     )
 

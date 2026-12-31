@@ -16,9 +16,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 contextlib_suppress = contextlib.suppress
 
-_DAEMON_DIR = Path.home() / ".bog-agents" / "daemon"
+_DAEMON_DIR = bog_agents_home() / "daemon"
 _PID_FILE = _DAEMON_DIR / "daemon.pid"
 _TOKEN_FILE = _DAEMON_DIR / "token"
 _START_LOCK_FILE = _DAEMON_DIR / "start.lock"

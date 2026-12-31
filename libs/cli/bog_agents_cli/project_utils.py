@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli._server_constants import ENV_PREFIX as _ENV_PREFIX
 
 if TYPE_CHECKING:
@@ -376,7 +377,11 @@ def find_hierarchical_agent_md(
     paths: list[Path] = []
 
     # 1. Home / global rules.
-    paths.extend(_agent_md_in_dir(home_dir / ".bog-agents"))
+    paths.extend(
+        _agent_md_in_dir(
+            home_dir / ".bog-agents" if home is not None else bog_agents_home()
+        )
+    )
     paths.extend(_agent_md_in_dir(home_dir))
 
     # 2. Ancestor walk between project root (exclusive) and the cwd

@@ -9,6 +9,8 @@ import textwrap
 from collections.abc import Callable
 from pathlib import Path
 
+from bog_agents_daemon._paths import bog_agents_home
+
 
 def generate_systemd_unit(daemon_path: str, user: str) -> str:
     """Generate systemd service unit file content.
@@ -55,7 +57,7 @@ def generate_launchd_plist(
     Returns:
         A string containing the full .plist XML content.
     """
-    log_dir = Path.home() / ".bog-agents" / "daemon"
+    log_dir = bog_agents_home() / "daemon"
     return textwrap.dedent(f"""\
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"

@@ -17,6 +17,7 @@ from email.mime.text import MIMEText
 from pathlib import Path
 from typing import Any
 
+from bog_agents_daemon._paths import bog_agents_home
 from bog_agents_daemon.models import (
     AmbientJob,
     JobRun,
@@ -584,8 +585,8 @@ def _find_skill_file(skill_name: str) -> Path | None:
     found anywhere.
     """
     candidates = [Path.cwd() / segs[0] / segs[1] / skill_name / "SKILL.md" for segs in _SKILL_SEARCH_PATHS] + [
-        Path.home() / ".bog-agents" / "agent" / "skills" / skill_name / "SKILL.md",
-        Path.home() / ".bog-agents" / "skills" / skill_name / "SKILL.md",
+        bog_agents_home() / "agent" / "skills" / skill_name / "SKILL.md",
+        bog_agents_home() / "skills" / skill_name / "SKILL.md",
     ]
     for path in candidates:
         if path.is_file():
@@ -709,8 +710,8 @@ def _resolve_pipeline_prompt(pipeline_name: str) -> str:
     candidates = [
         Path.cwd() / ".bog-agents" / "pipelines" / f"{pipeline_name}.yaml",
         Path.cwd() / ".bog-agents" / "pipelines" / f"{pipeline_name}.yml",
-        Path.home() / ".bog-agents" / "pipelines" / f"{pipeline_name}.yaml",
-        Path.home() / ".bog-agents" / "pipelines" / f"{pipeline_name}.yml",
+        bog_agents_home() / "pipelines" / f"{pipeline_name}.yaml",
+        bog_agents_home() / "pipelines" / f"{pipeline_name}.yml",
     ]
     for path in candidates:
         if path.is_file():
@@ -939,9 +940,7 @@ def thread_checkpoint_db(job: AmbientJob) -> Path:
     """The SQLite checkpoint database a thread-linked job resumes from (the CLI's `sessions.db` by default)."""
     if job.checkpoint_db:
         return Path(job.checkpoint_db).expanduser()
-    raw = os.environ.get("BOG_AGENTS_HOME", "").strip()
-    home = Path(raw).expanduser() if raw else Path.home() / ".bog-agents"
-    return home / "sessions.db"
+    return bog_agents_home() / "sessions.db"
 
 
 def open_thread_checkpointer(job: AmbientJob) -> Any:
