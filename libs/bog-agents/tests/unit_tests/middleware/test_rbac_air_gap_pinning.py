@@ -134,11 +134,3 @@ class TestRBACWithoutPinnedRoleBuilds:
 
         assert agent is not None
         assert any("enable_rbac=True without rbac_active_role" in rec.message for rec in caplog.records)
-
-    def test_builder_with_rbac_builds(self) -> None:
-        from bog_agents.builder import AgentBuilder
-
-        # with_rbac() cannot pin a role, so it exercises exactly the unpinned
-        # warning path — it must produce an agent, not an UnboundLocalError.
-        agent = AgentBuilder("claude-sonnet-4-20250514").with_rbac().build()
-        assert agent is not None

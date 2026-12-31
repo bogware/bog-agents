@@ -138,8 +138,8 @@ def test_unknown_attribute_raises_attribute_error() -> None:
 
 
 # ---------------------------------------------------------------------------
-# v6 SDK-6: the five core exports (AgentBuilder, AgentConfig, FeatureConfig,
-# DeepAgentState, create_agent) used to be eager, so `import bog_agents` pulled
+# v6 SDK-6: the core exports (FeatureConfig, DeepAgentState, create_agent)
+# used to be eager, so `import bog_agents` pulled
 # in graph.py and, through it, langgraph + the whole middleware core. They now
 # resolve through `__getattr__` like every other export.
 # ---------------------------------------------------------------------------
@@ -159,7 +159,6 @@ def test_top_level_import_does_not_load_langgraph() -> None:
         loaded = [m for m in sys.modules if m == "langgraph" or m.startswith("langgraph.")]
         assert not loaded, f"langgraph loaded eagerly: {loaded[:5]}"
         assert "bog_agents.graph" not in sys.modules, "bog_agents.graph imported eagerly"
-        assert "bog_agents.builder" not in sys.modules, "bog_agents.builder imported eagerly"
         # ... and the exports still resolve on first touch.
         assert callable(bog_agents.create_agent)
         assert bog_agents.FeatureConfig().enable_street_sweeper is False
@@ -175,7 +174,7 @@ def test_top_level_import_does_not_load_langgraph() -> None:
 def test_core_exports_are_in_all_and_lazy_map() -> None:
     import bog_agents
 
-    for name in ("AgentBuilder", "AgentConfig", "FeatureConfig", "DeepAgentState", "create_agent"):
+    for name in ("FeatureConfig", "DeepAgentState", "create_agent"):
         assert name in bog_agents.__all__
         assert name in _LAZY_IMPORTS
         assert getattr(bog_agents, name) is not None

@@ -40,7 +40,7 @@ not packaged into the headline experience) · **missing** (no implementation).
 | Repo-committed `.prompt.md` → `/command` | partial | GitHub Copilot, Windsurf | We have `saved_prompts`, `recipes.py`, skills; missing the auto-registered in-repo convention. |
 | Repo-committed `hooks.json` lifecycle hooks | partial | Copilot | `lifecycle_hooks.py`/`http_hooks.py`/`project_hooks.py` exist; missing the portable committed-file convention. |
 | Plan-then-execute with previewed plan | have | tie | `plan_mode.py`, `architect.py`, butcher/jtbd, permission-mode plan. |
-| Per-role / per-difficulty model routing | have | bog-agents | operator-mode + `model_cascade`/`model_portfolio`/`multi_model` — ahead of Continue's roles. |
+| Per-role / per-difficulty model routing | have | bog-agents | operator-mode + `model_portfolio`/`multi_model` — ahead of Continue's roles. |
 
 ### Retrieval & memory
 
