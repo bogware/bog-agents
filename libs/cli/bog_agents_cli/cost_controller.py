@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from bog_agents.cost_ledger import CostLedger, RunawayCaps, estimate_run_cost
-from bog_agents.middleware.cost_tracker import price_for_model
+from bog_agents.middleware.cost_tracker import request_cost_usd
 from bog_agents.spend_ledger import (
     SCOPE_USER,
     CeilingState,
@@ -135,15 +135,26 @@ def project_key(cwd: str | Path) -> str:
 
 
 def turn_cost_usd(stats: SessionStats) -> float:
-    """Price a turn's per-model token counts; unpriced models count as `0`."""
+    """Price a turn's per-model usage; unpriced models count as `0`.
+
+    Each request was priced as it was recorded (cache reads and writes at their
+    own rates, a long prompt at the model's long-prompt rates). Counts that did
+    not come through `SessionStats.record_request` are priced from their totals.
+    """
     total = 0.0
     for model_name, model_stats in stats.per_model.items():
-        price = price_for_model(model_name)
-        if price is None:
+        if model_stats.usd is not None:
+            total += model_stats.usd
             continue
-        total += (
-            model_stats.input_tokens * price[0] + model_stats.output_tokens * price[1]
-        ) / 1_000_000
+        cached = model_stats.cache_read_tokens + model_stats.cache_write_tokens
+        usd = request_cost_usd(
+            model_name,
+            input_tokens=max(0, model_stats.input_tokens - cached),
+            output_tokens=model_stats.output_tokens,
+            cache_read=model_stats.cache_read_tokens,
+            cache_write=model_stats.cache_write_tokens,
+        )
+        total += usd or 0.0
     return total
 
 

@@ -45,6 +45,7 @@ from bog_agents_cli.media_utils import create_multimodal_content
 from bog_agents_cli.session_stats import (  # noqa: F401 - re-exported: this was their home
     ModelStats,
     SessionStats,
+    cache_counts,
     format_token_count,
     print_usage_table,
 )
@@ -1049,8 +1050,13 @@ async def execute_task_textual(
                             active_model = settings.model_name or ""
                             if input_toks or output_toks:
                                 # Model gives split counts — preferred path
+                                cache_read, cache_write = cache_counts(usage)
                                 turn_stats.record_request(
-                                    active_model, input_toks, output_toks
+                                    active_model,
+                                    input_toks,
+                                    output_toks,
+                                    cache_read=cache_read,
+                                    cache_write=cache_write,
                                 )
                                 captured_input_tokens = max(
                                     captured_input_tokens, input_toks + output_toks

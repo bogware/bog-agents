@@ -49,7 +49,11 @@ from bog_agents_cli.config import (
 from bog_agents_cli.file_ops import FileOpTracker
 from bog_agents_cli.hooks import dispatch_hook, dispatch_hook_fire_and_forget
 from bog_agents_cli.model_config import ModelConfigError
-from bog_agents_cli.session_stats import SessionStats, print_usage_table
+from bog_agents_cli.session_stats import (
+    SessionStats,
+    cache_counts,
+    print_usage_table,
+)
 from bog_agents_cli.sessions import generate_thread_id
 from bog_agents_cli.unicode_security import (
     check_url_safety,
@@ -460,7 +464,14 @@ def _process_ai_message(
         total_toks = usage.get("total_tokens", 0)
         active_model = settings.model_name or ""
         if input_toks or output_toks:
-            state.stats.record_request(active_model, input_toks, output_toks)
+            cache_read, cache_write = cache_counts(usage)
+            state.stats.record_request(
+                active_model,
+                input_toks,
+                output_toks,
+                cache_read=cache_read,
+                cache_write=cache_write,
+            )
         elif total_toks:
             state.stats.record_request(active_model, total_toks, 0)
 
@@ -992,6 +1003,29 @@ async def _stream_agent(
         _process_stream_chunk(chunk, state, console, file_op_tracker)
 
 
+def _stats_payload(stats: SessionStats, wall_time: float) -> dict[str, Any]:
+    """The `stats` object of the `--json` envelope and the `--jsonl` final event.
+
+    `input_tokens` counts every prompt token; `cache_read_tokens` and
+    `cache_write_tokens` say how many of them were cached. `cost_usd` is the
+    run's list-price cost with those priced at their own rates (`0.0` for a
+    model without a price, such as a local one).
+    """
+    from bog_agents_cli.cost_controller import turn_cost_usd
+
+    per_model = stats.per_model.values()
+    return {
+        "wall_time_seconds": round(wall_time, 3),
+        "model": next(iter(stats.per_model), None),
+        "request_count": stats.request_count,
+        "input_tokens": stats.input_tokens,
+        "output_tokens": stats.output_tokens,
+        "cache_read_tokens": sum(m.cache_read_tokens for m in per_model),
+        "cache_write_tokens": sum(m.cache_write_tokens for m in per_model),
+        "cost_usd": round(turn_cost_usd(stats), 6),
+    }
+
+
 async def _run_agent_loop(
     agent: Any,  # noqa: ANN401
     message: str,
@@ -1085,13 +1119,7 @@ async def _run_agent_loop(
                 "thread_id": thread_id,
                 "response": "".join(state.full_response).strip(),
                 "tool_calls": state.tool_calls,
-                "stats": {
-                    "wall_time_seconds": round(wall_time, 3),
-                    "model": next(iter(state.stats.per_model), None),
-                    "request_count": getattr(state.stats, "request_count", 0),
-                    "input_tokens": getattr(state.stats, "input_tokens", 0),
-                    "output_tokens": getattr(state.stats, "output_tokens", 0),
-                },
+                "stats": _stats_payload(state.stats, wall_time),
             },
         }
         _write_text(_json.dumps(envelope) + "\n")
@@ -1105,13 +1133,7 @@ async def _run_agent_loop(
                 "thread_id": thread_id,
                 "response": "".join(state.full_response).strip(),
                 "tool_calls": state.tool_calls,
-                "stats": {
-                    "wall_time_seconds": round(wall_time, 3),
-                    "model": next(iter(state.stats.per_model), None),
-                    "request_count": getattr(state.stats, "request_count", 0),
-                    "input_tokens": getattr(state.stats, "input_tokens", 0),
-                    "output_tokens": getattr(state.stats, "output_tokens", 0),
-                },
+                "stats": _stats_payload(state.stats, wall_time),
             }
         )
     elif state.full_response:
