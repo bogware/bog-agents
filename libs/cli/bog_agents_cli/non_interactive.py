@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from bog_agents.git_env import hardened_git_env
 from langchain.agents.middleware.human_in_the_loop import ActionRequest, HITLRequest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from langgraph.types import Command, Interrupt
 from pydantic import TypeAdapter, ValidationError
 from rich.console import Console
@@ -248,13 +248,17 @@ class StreamState:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     """Ordered, de-duplicated record of tool calls the agent made this run.
 
-    Each entry is `{"name": str, "args": dict}`. Populated from completed
-    `tool_calls` on each `AIMessage` and surfaced in the `--json` / `--jsonl`
+    Each entry is `{"name": str, "args": dict}`. Recorded when a call first
+    appears in the stream and completed in place once its arguments are whole
+    (see `_record_tool_call`), then surfaced in the `--json` / `--jsonl`
     output so programmatic drivers can see what the agent did, not just its
     final text. De-duplicated by tool-call id."""
 
     _seen_tool_call_ids: set[str] = field(default_factory=set)
     """Internal: tool-call ids already recorded in `tool_calls` (dedupe)."""
+
+    _pending_tool_calls: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """Internal: entries of `tool_calls`, by id, whose arguments are still streaming."""
 
 
 @dataclass
@@ -343,6 +347,94 @@ def _process_interrupts(
             dispatch_hook_fire_and_forget("input.required", {})
 
 
+def _record_tool_call(
+    tool_call: object, state: StreamState, *, complete: bool, known_only: bool = False
+) -> None:
+    """Record one tool call for the `--json` / `--jsonl` output.
+
+    A streamed call arrives in pieces: the first chunk carries the name and id
+    with empty arguments, later chunks carry argument fragments, and the whole
+    call appears on the model node's update. Recording the first sighting, as
+    this used to, reported every call with `"args": {}`. The entry is created
+    at first sight, to keep the order, and its arguments are filled in when a
+    complete version arrives; the JSONL `tool_call` event is emitted then.
+
+    Args:
+        tool_call: A `tool_calls` entry (`name`, `args`, `id`).
+        state: Stream state holding the record.
+        complete: Whether `tool_call` carries the whole arguments (a full
+            message or a node update) rather than a streamed fragment.
+        known_only: Ignore a call this run has not seen streaming. Node updates
+            can replay earlier history (compaction, a resumed thread).
+    """
+    if not isinstance(tool_call, dict):
+        return
+    name = tool_call.get("name")
+    raw_id = tool_call.get("id")
+    call_id = raw_id if isinstance(raw_id, str) and raw_id else None
+    args = tool_call.get("args")
+    args = args if isinstance(args, dict) else {}
+
+    if call_id is not None and call_id in state._seen_tool_call_ids:
+        entry = state._pending_tool_calls.get(call_id)
+        if entry is None:
+            return
+        if args:
+            entry["args"] = args
+        if complete:
+            _finish_tool_call(call_id, state)
+        return
+    if known_only or not name:
+        return
+
+    entry = {"name": name, "args": args}
+    state.tool_calls.append(entry)
+    if call_id is None:
+        # No id to match a later, complete version against.
+        if state.output_format == "jsonl":
+            _emit_jsonl({"type": "tool_call", **entry})
+        return
+    state._seen_tool_call_ids.add(call_id)
+    state._pending_tool_calls[call_id] = entry
+    if complete:
+        _finish_tool_call(call_id, state)
+
+
+def _finish_tool_call(call_id: str, state: StreamState) -> None:
+    """Emit the JSONL `tool_call` event for a recorded call whose arguments are final."""
+    entry = state._pending_tool_calls.pop(call_id, None)
+    if entry is not None and state.output_format == "jsonl":
+        _emit_jsonl({"type": "tool_call", **entry})
+
+
+def _flush_pending_tool_calls(state: StreamState) -> None:
+    """Emit any call still waiting for complete arguments, with what was streamed."""
+    for call_id in list(state._pending_tool_calls):
+        _finish_tool_call(call_id, state)
+
+
+def _complete_tool_calls_from_update(data: dict[str, Any], state: StreamState) -> None:
+    """Fill in streamed tool calls from the whole messages on a node update.
+
+    Args:
+        data: An `updates`-mode payload, `{node_name: {"messages": [...]}}`.
+        state: Stream state holding the record.
+    """
+    for node_update in data.values():
+        if not isinstance(node_update, dict):
+            continue
+        messages = node_update.get("messages")
+        if not isinstance(messages, list):
+            continue
+        for message in messages:
+            if isinstance(message, dict):
+                tool_calls = message.get("tool_calls")
+            else:
+                tool_calls = getattr(message, "tool_calls", None)
+            for tool_call in tool_calls or []:
+                _record_tool_call(tool_call, state, complete=True, known_only=True)
+
+
 def _process_ai_message(
     message_obj: AIMessage,
     state: StreamState,
@@ -377,27 +469,12 @@ def _process_ai_message(
     # which is the only reliable place to read complete args (the per-chunk
     # tool_call_chunk blocks only carry partial JSON fragments).
     completed_tool_calls = getattr(message_obj, "tool_calls", None) or []
-    # Record every completed tool call (name + args) once, keyed by id, so the
+    # Record every tool call (name + args) once, keyed by id, so the
     # structured (`--json` / `--jsonl`) output can report the agent's actions.
+    # A streamed chunk is only a fragment; the node update completes it.
+    is_whole_message = not isinstance(message_obj, AIMessageChunk)
     for tc in completed_tool_calls:
-        if not isinstance(tc, dict):
-            continue
-        tc_name = tc.get("name")
-        if not tc_name:
-            continue
-        tc_id = tc.get("id")
-        dedupe_key = (
-            tc_id
-            if isinstance(tc_id, str) and tc_id
-            else f"{tc_name}-{len(state.tool_calls)}"
-        )
-        if dedupe_key in state._seen_tool_call_ids:
-            continue
-        state._seen_tool_call_ids.add(dedupe_key)
-        tc_args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
-        state.tool_calls.append({"name": tc_name, "args": tc_args})
-        if state.output_format == "jsonl":
-            _emit_jsonl({"type": "tool_call", "name": tc_name, "args": tc_args})
+        _record_tool_call(tc, state, complete=is_whole_message)
     for tc in completed_tool_calls:
         if not isinstance(tc, dict):
             continue
@@ -504,6 +581,10 @@ def _process_message_chunk(
     if isinstance(message_obj, AIMessage):
         _process_ai_message(message_obj, state, console)
     elif isinstance(message_obj, ToolMessage):
+        # The call is running or done: its arguments will not change now.
+        result_for = getattr(message_obj, "tool_call_id", None)
+        if isinstance(result_for, str):
+            _finish_tool_call(result_for, state)
         if state.output_format == "jsonl":
             content = message_obj.content
             if isinstance(content, list):
@@ -696,6 +777,8 @@ def _process_stream_chunk(
 
     if stream_mode == "updates" and isinstance(data, dict) and "__interrupt__" in data:
         _process_interrupts(cast("dict[str, list[Interrupt]]", data), state, console)
+    elif stream_mode == "updates" and isinstance(data, dict):
+        _complete_tool_calls_from_update(data, state)
     elif stream_mode == "messages":
         _process_message_chunk(
             cast("tuple[AIMessage | ToolMessage, dict[str, str]]", data),
@@ -986,6 +1069,7 @@ async def _run_agent_loop(
         )
 
     wall_time = time.monotonic() - start_time
+    _flush_pending_tool_calls(state)
 
     if output_format == "json":
         # JSON envelope replaces the streamed text response. Stream chunks
