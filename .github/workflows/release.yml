@@ -222,13 +222,32 @@ jobs:
           name: standalone-windows-${{ inputs.package }}
           path: ${{ env.WORKING_DIR }}/dist/
 
-      - name: Create GitHub Release
-        uses: ncipollo/release-action@v1
-        with:
-          artifacts: "${{ env.WORKING_DIR }}/dist/*"
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag: ${{ needs.build.outputs.pkg-name }}==${{ needs.build.outputs.version }}
-          commit: ${{ github.sha }}
-          generateReleaseNotes: true
-          draft: false
-          allowUpdates: true
+      # The organisation enforces immutable releases: once a release is
+      # published nothing can be attached to it. release-please therefore
+      # creates the release as a draft (`draft` + `force-tag-creation` in
+      # release-please-config.json), and this step attaches the files and
+      # publishes it last. Any failure here fails the job: the old upload
+      # step only warned, and every release went out with nothing attached.
+      - name: Attach files and publish the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.pkg-name }}==${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          # A manual hotfix run has no draft from release-please: make one.
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --generate-notes --title "$TAG" --target "$GITHUB_SHA"
+          fi
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "true" ]; then
+            echo "::error::Release $TAG is already published, so nothing can be attached to it. Delete the release and its tag to redo it (see .github/RELEASING.md)."
+            exit 1
+          fi
+          gh release upload "$TAG" "$WORKING_DIR"/dist/* --clobber
+          attached="$(gh release view "$TAG" --json assets --jq '.assets | length')"
+          expected="$(find "$WORKING_DIR/dist" -maxdepth 1 -type f | wc -l)"
+          if [ "$attached" -ne "$expected" ]; then
+            echo "::error::Release $TAG has $attached files attached, expected $expected."
+            exit 1
+          fi
+          gh release edit "$TAG" --draft=false
+          gh release view "$TAG" --json assets --jq '.assets[].name'
