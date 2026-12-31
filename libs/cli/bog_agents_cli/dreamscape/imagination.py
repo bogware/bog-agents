@@ -106,8 +106,9 @@ class ImaginationMiddleware(AgentMiddleware):
         # middleware instance (= the agent session).
         self._llm_prompt_cache: dict[str, str] = {}
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[Any]:
+    def tools(self) -> list[Any]:  # ty: ignore[incompatible-property-override]
         return self._tools
 
     @property

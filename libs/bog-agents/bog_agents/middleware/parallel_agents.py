@@ -26,7 +26,7 @@ from langchain.agents.middleware.types import (
     ContextT,
     ResponseT,
 )
-from langchain_core.tools import BaseTool, StructuredTool
+from langchain_core.tools import StructuredTool
 from typing_extensions import TypedDict
 
 logger = logging.getLogger(__name__)
@@ -147,7 +147,7 @@ class ParallelAgentsMiddleware(AgentMiddleware[ParallelAgentsState, ContextT, Re
                 error if invoked without one).
         """
         self._agent_factory = agent_factory
-        self.tools: list[BaseTool] = [
+        self.tools = [
             StructuredTool.from_function(
                 func=self._parallel_tasks_sync,
                 coroutine=self._parallel_tasks_async,

@@ -151,7 +151,7 @@ class OTLPHttpSink:
         body = json.dumps(otlp_traces_payload(spans, service_name=self.service_name, service_version=self.service_version)).encode("utf-8")
         try:
             self._post(self.endpoint, body, self.headers)
-        except Exception:  # noqa: BLE001 - telemetry must never break the agent
+        except Exception:
             logger.warning("OTLP export to %s failed", self.endpoint, exc_info=True)
 
 
@@ -189,7 +189,7 @@ class OTelExportMiddleware(AgentMiddleware[Any, Any, Any]):
     def _emit(self, span: GenAISpan) -> None:
         try:
             self._sink.export([span])
-        except Exception:  # noqa: BLE001 - telemetry must never break the agent
+        except Exception:
             logger.debug("span sink failed", exc_info=True)
 
     def _model_span(self, request: ModelRequest, response: ModelResponse | None, start_ns: int, error: str = "") -> None:

@@ -859,7 +859,7 @@ class FilesystemBackend(BackendProtocol):
             `DeleteResult` with the deleted path and the paths removed on success,
                 or an error on failure.
         """
-        return await anyio.to_thread.run_sync(self.delete, file_path)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.delete, file_path)  # ty: ignore[missing-attribute]
 
     def grep(
         self,

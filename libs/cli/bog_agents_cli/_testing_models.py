@@ -54,8 +54,11 @@ class DeterministicIntegrationChatModel(GenericFakeChatModel):
 
     model: str = "fake"
     # Required by `GenericFakeChatModel`, but our override does not consume it.
-    messages: object = Field(default_factory=lambda: iter(()))
-    profile: dict[str, Any] | None = Field(
+    messages: object = Field(  # ty: ignore[incompatible-attribute-override]
+        default_factory=lambda: iter(())
+    )
+    # A plain dict stands in for the provider's typed profile.
+    profile: dict[str, Any] | None = Field(  # ty: ignore[incompatible-attribute-override]
         default_factory=lambda: {
             "tool_calling": True,
             "max_input_tokens": 8000,
@@ -104,7 +107,7 @@ class DeterministicIntegrationChatModel(GenericFakeChatModel):
 
     @property
     def _llm_type(self) -> str:
-        """Return the LangChain model type identifier."""
+        """The LangChain model type identifier."""
         return "deterministic-integration"
 
     @staticmethod

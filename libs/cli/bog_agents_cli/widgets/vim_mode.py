@@ -707,7 +707,8 @@ class VimEngine:
             return self._do_find(
                 text, offset, key, count, backwards=backwards, before=before, op=op
             )
-        if waiting.startswith("obj:"):
+        # Only reached with a pending key: `None` would already have failed above.
+        if waiting.startswith("obj:"):  # ty: ignore[missing-union-attribute]
             inner = waiting == "obj:i"
             rng = text_object_range(text, offset, inner=inner, target=key)
             if rng is None:

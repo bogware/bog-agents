@@ -844,8 +844,9 @@ class ParallelWorktreeMiddleware(AgentMiddleware[ParallelWorktreeState, ContextT
         """Return a task by ID."""
         return self._tasks.get(task_id)
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[BaseTool]:
+    def tools(self) -> list[BaseTool]:  # ty: ignore[incompatible-property-override]
         """Expose parallel worktree tools."""
         return self._tools
 

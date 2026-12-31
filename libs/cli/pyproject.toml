@@ -192,8 +192,8 @@ Changelog = "https://github.com/bogware/bog-agents/blob/main/libs/cli/CHANGELOG.
 [dependency-groups]
 test = [
     "build>=1.0.0,<2.0.0",
-    "ruff>=0.14.0,<1.0.0",
-    "ty>=0.0.1,<1.0.0",
+    "ruff>=0.17.0,<0.18.0",
+    "ty>=1.5.0,<2.0.0",
     "pytest>=9.0.3,<10.0.0",  # CVE-2025-71176 — fix landed in 9.0.3
     "pytest-asyncio>=0.25.3,<2.0.0",
     "pytest-cov>=6.0.0,<8.0.0",
@@ -233,7 +233,7 @@ extra-paths = ["../bog-agents"]
 division-by-zero = "error"
 # Optional dependencies (daytona, modal, runloop, tavily, acp) are not installed
 # in the base venv — they're extras. Suppress unresolved import errors.
-unresolved-import = "ignore"
+import-not-found = "ignore"
 # CLI uses dynamic typing patterns extensively (Any from argparse, config, etc.)
 invalid-argument-type = "ignore"
 possibly-missing-attribute = "ignore"
@@ -248,14 +248,19 @@ unsupported-operator = "ignore"
 # Our middleware override them with slightly different but runtime-compatible
 # shapes (extra kwargs, narrower return types). ty's Liskov-strict check is
 # too sharp here — the runtime contract is preserved.
-invalid-method-override = "ignore"
+incompatible-method-override = "ignore"
+# Split out of the rule above in ty 0.0.100. Every hit is a `wrap_model_call` /
+# `awrap_model_call` override that names its second argument `call_next` where
+# langchain's base class names it `handler`. langchain passes it by position,
+# so nothing breaks; renaming it changes the name of a public method argument.
+lost-keyword-for-regular-parameter = "ignore"
 # Several middleware narrow ``StateT`` to a project-specific TypedDict that
 # doesn't extend ``AgentState[Any]`` literally even though it's structurally
 # compatible. Same runtime-vs-typespec story as invalid-method-override.
 invalid-type-arguments = "ignore"
 # Middleware whose ``wrap_model_call`` returns a more-specific subtype than
 # the abstract method declares — fine at runtime, ty flags it.
-invalid-return-type = "ignore"
+invalid-explicit-return = "ignore"
 # Profile / mode / interrupt-on dict assignments where ty inferred a wider
 # type than the assigned literal. The assignments are correct at runtime;
 # tightening every site to satisfy ty would be substantial busywork and
@@ -263,13 +268,13 @@ invalid-return-type = "ignore"
 invalid-assignment = "ignore"
 # A few sites use ``request.__replace__`` (Python 3.13 dataclass dunder)
 # which ty types as ``object``. The runtime call is correct.
-call-non-callable = "ignore"
+not-callable = "ignore"
 # `unknown-argument` is deliberately NOT ignored here. It was, for one line in
 # docker.py that passed an argument its result type does not have, and that
 # hid the bug that made `--sandbox docker` unusable. Suppress it per line.
 no-matching-overload = "ignore"
 # langsmith client returned as object; winsound is Windows-only optional module
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
 
 [tool.ruff]
 exclude = [".pytest-tmp-runtime"]
@@ -282,6 +287,13 @@ docstring-code-line-length = 100
 preview = true
 select = ["ALL"]
 ignore = [
+    # Preview rules that arrived with ruff 0.16 / 0.17. Each is a style choice
+    # this repo makes the other way, or a rewrite that is not mechanical.
+    "RUF105",   # `# ruff: ignore[...]` over `# noqa: ...` — the repo's convention is `# noqa: RULE`
+    "RUF201",   # Rule names over codes in this file — codes match the `# noqa` comments
+    "PLW0717",  # More than five statements in a `try` — 168 handlers; narrowing each one changes error handling
+    "pytest-fixture-autouse",  # The suite isolates every test's home directory and config with autouse fixtures
+    "shared-clock-mock",       # 11 tests patch `asyncio.sleep` / `time` through the module under test
     "ANN202",  # Missing return type annotation for private function — internal helpers
     "BLE001",  # Blind exception catch — CLI resilience
     "C90",     # McCabe complexity

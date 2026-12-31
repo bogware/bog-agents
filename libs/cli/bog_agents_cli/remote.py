@@ -536,7 +536,8 @@ async def check_remote_task(config: RemoteConfig, task: RemoteTask) -> RemoteTas
 
             if task.status == RemoteStatus.COMPLETED:
                 state = await client.threads.get_state(thread_id)
-                messages = state.get("values", {}).get("messages", [])
+                # The thread state is a mapping; the client's stubs also allow a list.
+                messages = state.get("values", {}).get("messages", [])  # ty: ignore[missing-union-attribute]
                 if messages:
                     last = messages[-1]
                     task.output = str(last.get("content", ""))

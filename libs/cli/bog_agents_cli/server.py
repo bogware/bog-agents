@@ -16,11 +16,12 @@ import subprocess  # noqa: S404
 import sys
 import tempfile
 import time
+from collections.abc import Generator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
 
     from bog_agents_cli._job_object import ChildJob
 
@@ -173,7 +174,7 @@ def generate_langgraph_json(
 @contextlib.contextmanager
 def _scoped_env_overrides(
     overrides: dict[str, str],
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     """Apply env-var overrides, rolling back only on exception.
 
     Separates the concern of temporary `os.environ` mutations from subprocess

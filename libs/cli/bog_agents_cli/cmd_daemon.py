@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-import datetime
+import datetime  # noqa: ICN001
 import json
 import os
 import shutil

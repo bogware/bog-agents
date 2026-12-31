@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from textual.binding import Binding
+from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.message import Message
@@ -312,7 +312,7 @@ class CompletionPopup(VerticalScroll):
 class ChatTextArea(TextArea):
     """TextArea subclass with custom key handling for chat input."""
 
-    BINDINGS: ClassVar[list[Binding]] = [
+    BINDINGS: ClassVar[list[BindingType]] = [
         Binding(
             "shift+enter,ctrl+j,alt+enter,ctrl+enter",
             "insert_newline",
@@ -2046,7 +2046,7 @@ class ChatInput(Vertical):
 
     @property
     def value(self) -> str:
-        """Get the current input value.
+        """The current input value.
 
         Returns:
             Current text in the input field.
@@ -2063,7 +2063,7 @@ class ChatInput(Vertical):
 
     @property
     def input_widget(self) -> ChatTextArea | None:
-        """Get the underlying TextArea widget.
+        """The underlying TextArea widget.
 
         Returns:
             The ChatTextArea widget or None if not mounted.

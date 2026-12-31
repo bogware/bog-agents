@@ -179,7 +179,7 @@ class VersionControlMiddleware(AgentMiddleware[VersionControlState, ContextT, Re
 
     def __init__(self) -> None:
         self.store = VersionStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build version control tools."""

@@ -235,7 +235,7 @@ class DLPMiddleware(AgentMiddleware[DLPState, ContextT, ResponseT]):
         if additional_patterns:
             self._patterns.extend(additional_patterns)
         self.log = DLPLog()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build DLP tools."""

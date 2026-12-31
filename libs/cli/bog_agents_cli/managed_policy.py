@@ -172,15 +172,16 @@ def _canonical(policy: dict[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
+def _mapping(value: object) -> dict[Any, Any]:
+    """Return `value` when it is a mapping, otherwise an empty one."""
+    return value if isinstance(value, dict) else {}
+
+
 def parse_policy(body: dict[str, Any], *, source: str, signed: bool) -> ManagedPolicy:
     """Build a `ManagedPolicy` from the `policy` object of a document."""
-    plugins = body.get("plugins") if isinstance(body.get("plugins"), dict) else {}
-    models = (
-        body.get("model_policy") if isinstance(body.get("model_policy"), dict) else {}
-    )
-    lock = (
-        body.get("provider_lock") if isinstance(body.get("provider_lock"), dict) else {}
-    )
+    plugins = _mapping(body.get("plugins"))
+    models = _mapping(body.get("model_policy"))
+    lock = _mapping(body.get("provider_lock"))
     return ManagedPolicy(
         source=source,
         org=str(body.get("org", "") or ""),

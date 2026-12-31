@@ -226,7 +226,8 @@ def semantic_number(value: object) -> int | float:
         msg = f"Cannot interpret {value!r} as a number"
         raise ValueError(msg) from exc
 
-    if number.is_integer():
+    # `number` is always a float here; the checker reads `float` as `int | float`.
+    if number.is_integer():  # ty: ignore[missing-union-attribute]
         return int(number)
     return number
 

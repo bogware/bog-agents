@@ -679,10 +679,11 @@ async def _do_assert_widget(action: AssertWidget, ctx: _ExecCtx) -> dict[str, An
     pattern = re.compile(action.text_matches)
     for widget in matches:
         text = _widget_text(widget)
-        if pattern.search(text):
+        found = pattern.search(text)
+        if found:
             return {
                 "selector": action.selector,
-                "matched": pattern.search(text).group(0),
+                "matched": found.group(0),
                 "count": len(matches),
             }
     msg = (

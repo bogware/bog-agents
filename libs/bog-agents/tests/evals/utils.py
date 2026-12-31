@@ -786,9 +786,8 @@ def _trajectory_from_result(result: Mapping[str, object]) -> AgentTrajectory:
             if current_step is not None:
                 steps.append(current_step)
             current_step = AgentStep(index=len(steps) + 1, action=msg_obj, observations=[])
-        elif isinstance(msg_obj, ToolMessage):
-            if current_step is not None:
-                current_step.observations.append(msg_obj)
+        elif isinstance(msg_obj, ToolMessage) and current_step is not None:
+            current_step.observations.append(msg_obj)
 
     if current_step is not None:
         steps.append(current_step)

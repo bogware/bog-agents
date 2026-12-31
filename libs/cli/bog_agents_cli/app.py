@@ -8681,7 +8681,7 @@ class BogAgentsApp(App):
             when the expression cannot be parsed.
         """
         try:
-            import datetime
+            import datetime  # noqa: ICN001
 
             from croniter import croniter
 
@@ -15414,7 +15414,7 @@ class BogAgentsApp(App):
             config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
             async with AsyncSqliteSaver.from_conn_string(db_path) as saver:
                 tup = await saver.aget_tuple(config)
-                if tup and tup.checkpoint:
+                if tup and tup.checkpoint:  # ty: ignore[redundant-condition]
                     channel_values = tup.checkpoint.get("channel_values", {})
                     if isinstance(channel_values, dict):
                         return dict(channel_values)

@@ -262,7 +262,7 @@ class OpenSearchRAGMiddleware(AgentMiddleware[OpenSearchRAGState, ContextT, Resp
 
     def __init__(self) -> None:
         self.store = RAGStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build RAG search tools."""

@@ -367,7 +367,7 @@ class AuditTrailMiddleware(AgentMiddleware[AuditTrailState, ContextT, ResponseT]
             advisor_id=advisor_id,
             started_at=time.strftime("%Y-%m-%dT%H:%M:%S%z", time.gmtime()),
         )
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build audit trail tools."""

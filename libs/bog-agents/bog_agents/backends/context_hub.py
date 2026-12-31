@@ -135,7 +135,8 @@ class ContextHubBackend(BackendProtocol):
             if content is not None:
                 self._cache[path] = content
             else:
-                self._linked_entries[path] = entry.repo_handle
+                # An entry without `content` is a linked agent or skill entry.
+                self._linked_entries[path] = entry.repo_handle  # ty: ignore[missing-union-attribute]
 
     def _ensure_cache(self) -> dict[str, str]:
         """Load the file tree if it has not been loaded yet.

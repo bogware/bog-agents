@@ -1223,7 +1223,7 @@ def _resolve_middleware_seq(
 ) -> Sequence[AgentMiddleware]:
     """Resolve middleware to a concrete sequence, calling the factory if needed."""
     if callable(middleware):
-        return middleware()  # ty: ignore[call-top-callable]  # Callable & Sequence union confuses ty
+        return middleware()  # ty: ignore[call-to-function-with-unknown-signature]  # Callable & Sequence union confuses ty
     return middleware
 
 

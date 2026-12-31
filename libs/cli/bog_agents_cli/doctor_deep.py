@@ -267,7 +267,7 @@ def _probe_mcp_config() -> Probe:
             missing.append(name)
             continue
         cmd = server.get("command")
-        if isinstance(cmd, str) and cmd and shutil.which(cmd) is None:
+        if isinstance(cmd, str) and cmd and shutil.which(str(cmd)) is None:
             # Could be a python module run via -m; that case wouldn't
             # resolve via which but is still valid — surface as a warning.
             missing.append(f"{name} (cmd={cmd!r} not on PATH)")

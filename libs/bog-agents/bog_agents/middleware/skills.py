@@ -1072,7 +1072,7 @@ class SkillsMiddleware(AgentMiddleware[SkillsState, ContextT, ResponseT]):
                 config=config,
                 tool_call_id=None,
             )
-            backend = self._backend(tool_runtime)  # ty: ignore[call-top-callable]
+            backend = self._backend(tool_runtime)  # ty: ignore[call-to-function-with-unknown-signature]
             if backend is None:
                 msg = "SkillsMiddleware requires a valid backend instance"
                 raise AssertionError(msg)

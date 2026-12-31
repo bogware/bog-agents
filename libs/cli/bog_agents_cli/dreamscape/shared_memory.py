@@ -300,8 +300,9 @@ class SharedMemoryMiddleware(AgentMiddleware):
     def active(self) -> bool:
         return self._cfg.enabled and not is_emergency_disabled()
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[Any]:
+    def tools(self) -> list[Any]:  # ty: ignore[incompatible-property-override]
         """Expose post + search as agent tools when active."""
         if not self.active:
             return []

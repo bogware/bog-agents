@@ -445,7 +445,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
 
     async def als(self, path: str) -> "LsResult":
         """Async version of `ls`."""
-        return await anyio.to_thread.run_sync(self.ls, path)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.ls, path)  # ty: ignore[missing-attribute]
 
     def read_file(
         self,
@@ -478,7 +478,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
         limit: int = 2000,
     ) -> ReadResult:
         """Async version of `read_file`."""
-        return await anyio.to_thread.run_sync(self.read_file, file_path, offset, limit)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.read_file, file_path, offset, limit)  # ty: ignore[missing-attribute]
 
     def grep(
         self,
@@ -534,7 +534,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
         fn = functools.partial(self.grep, pattern, path, glob)
         result: GrepResult | None = None
         with anyio.move_on_after(ASYNC_GREP_TIMEOUT):
-            result = await anyio.to_thread.run_sync(fn, abandon_on_cancel=True)  # ty: ignore[unresolved-attribute]
+            result = await anyio.to_thread.run_sync(fn, abandon_on_cancel=True)  # ty: ignore[missing-attribute]
 
         if result is None:
             logger.warning(
@@ -578,7 +578,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
 
     async def aglob(self, pattern: str, path: str | None = None) -> "GlobResult":
         """Async version of `glob`."""
-        return await anyio.to_thread.run_sync(self.glob, pattern, path)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.glob, pattern, path)  # ty: ignore[missing-attribute]
 
     def delete(self, file_path: str) -> DeleteResult:
         """Delete a path, recursively removing anything nested under it.
@@ -607,7 +607,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
 
     async def adelete(self, file_path: str) -> DeleteResult:
         """Async version of `delete`."""
-        return await anyio.to_thread.run_sync(self.delete, file_path)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.delete, file_path)  # ty: ignore[missing-attribute]
 
     # -- read (rendered form) ------------------------------------------------
 
@@ -662,7 +662,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
         if type(self).read is BackendProtocol.read and type(self).aread_file is not BackendProtocol.aread_file:
             result = await self.aread_file(file_path, offset, limit)
             return _render_read_result(result, start_line=offset + 1)
-        return await anyio.to_thread.run_sync(self.read, file_path, offset, limit)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.read, file_path, offset, limit)  # ty: ignore[missing-attribute]
 
     # -- write / edit --------------------------------------------------------
 
@@ -689,7 +689,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
         content: str,
     ) -> WriteResult:
         """Async version of write."""
-        return await anyio.to_thread.run_sync(self.write, file_path, content)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.write, file_path, content)  # ty: ignore[missing-attribute]
 
     def edit(
         self,
@@ -744,7 +744,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
             fn = functools.partial(self.edit, file_path, old_string, new_string, replace_all)
         else:
             fn = functools.partial(self.edit, file_path, old_string, new_string, replace_all, base_content=base_content)
-        return await anyio.to_thread.run_sync(fn)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(fn)  # ty: ignore[missing-attribute]
 
     # -- bulk transfer -------------------------------------------------------
 
@@ -776,7 +776,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
 
     async def aupload_files(self, files: list[tuple[str, bytes]]) -> list[FileUploadResponse]:
         """Async version of upload_files."""
-        return await anyio.to_thread.run_sync(self.upload_files, files)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.upload_files, files)  # ty: ignore[missing-attribute]
 
     def download_files(self, paths: list[str]) -> list[FileDownloadResponse]:
         """Download multiple files from the sandbox.
@@ -796,7 +796,7 @@ class BackendProtocol(abc.ABC):  # noqa: B024
 
     async def adownload_files(self, paths: list[str]) -> list[FileDownloadResponse]:
         """Async version of download_files."""
-        return await anyio.to_thread.run_sync(self.download_files, paths)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.download_files, paths)  # ty: ignore[missing-attribute]
 
     # -- deprecated methods --------------------------------------------------
 
@@ -1051,7 +1051,7 @@ class SandboxBackendProtocol(BackendProtocol):
             fn = functools.partial(self.execute, command, timeout=timeout)
         else:
             fn = functools.partial(self.execute, command)
-        return await anyio.to_thread.run_sync(fn, abandon_on_cancel=True)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(fn, abandon_on_cancel=True)  # ty: ignore[missing-attribute]
 
 
 @lru_cache(maxsize=128)

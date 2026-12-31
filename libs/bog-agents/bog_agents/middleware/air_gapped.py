@@ -400,7 +400,7 @@ class AirGappedMiddleware(AgentMiddleware[AirGappedState, ContextT, ResponseT]):
         self._operator_pinned = policy is not None
         if policy is not None:
             self.store.policy = policy
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build air-gapped deployment tools.

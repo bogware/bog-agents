@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import sys
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -192,7 +193,7 @@ class TestPathSelection:
         agent.astream = MagicMock(return_value=_empty())
 
         @asynccontextmanager
-        async def _fake_local(**kwargs: Any) -> AsyncIterator[tuple[Any, None]]:
+        async def _fake_local(**kwargs: Any) -> AsyncGenerator[tuple[Any, None], None]:
             seen.update(kwargs)
             yield agent, None
 

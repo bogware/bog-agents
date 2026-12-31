@@ -243,7 +243,7 @@ class ModelPortfolioMiddleware(AgentMiddleware[ModelPortfolioState, ContextT, Re
 
     def __init__(self) -> None:
         self.portfolio = ModelPortfolio()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build model portfolio tools."""

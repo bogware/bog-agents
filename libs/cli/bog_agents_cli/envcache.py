@@ -256,7 +256,8 @@ def configured_reuse() -> tuple[str, ...]:
     try:
         from bog_agents_cli.sandbox_config import load_sandbox_config
 
-        return tuple(load_sandbox_config().worktree_reuse)
+        # No config file means `None`: the attribute error lands in the except.
+        return tuple(load_sandbox_config().worktree_reuse)  # ty: ignore[missing-union-attribute]
     except Exception:
         return ()
 

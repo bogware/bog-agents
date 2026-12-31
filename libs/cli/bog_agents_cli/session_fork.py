@@ -12,7 +12,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -52,7 +52,7 @@ def _inproc_lock_for(key: str) -> threading.Lock:
 
 
 @contextlib.contextmanager
-def _fork_file_lock(forks_file: Path) -> Iterator[None]:
+def _fork_file_lock(forks_file: Path) -> Generator[None, None, None]:
     """Serialize read-modify-write of *forks_file* across threads and processes.
 
     Combines a per-path in-process :class:`threading.Lock` with an on-disk lock

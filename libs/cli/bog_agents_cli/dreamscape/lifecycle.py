@@ -287,8 +287,9 @@ class LifecycleMiddleware(AgentMiddleware):
         self._dream_scheduler_factory = dream_scheduler_factory
         self._dream_scheduler_started = False
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[Any]:
+    def tools(self) -> list[Any]:  # ty: ignore[incompatible-property-override]
         return self._tools
 
     @property

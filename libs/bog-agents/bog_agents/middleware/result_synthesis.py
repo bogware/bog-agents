@@ -58,8 +58,9 @@ class ResultSynthesisMiddleware(AgentMiddleware[ResultSynthesisState, ContextT, 
         self._synthesis_template = synthesis_template
         self._tools = self._build_tools()
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[BaseTool]:
+    def tools(self) -> list[BaseTool]:  # ty: ignore[incompatible-property-override]
         """Expose result-synthesis tools to the agent."""
         return self._tools
 

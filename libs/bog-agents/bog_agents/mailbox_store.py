@@ -22,12 +22,14 @@ from typing import TYPE_CHECKING
 from bog_agents.teams import Attachment, Message
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 _SCHEMA = (
-    "CREATE TABLE IF NOT EXISTS messages ("
-    " id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, recipient TEXT NOT NULL,"
-    " body TEXT NOT NULL, ts REAL NOT NULL, attachments TEXT NOT NULL DEFAULT '[]')",
+    (
+        "CREATE TABLE IF NOT EXISTS messages ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, recipient TEXT NOT NULL,"
+        " body TEXT NOT NULL, ts REAL NOT NULL, attachments TEXT NOT NULL DEFAULT '[]')"
+    ),
     "CREATE TABLE IF NOT EXISTS reads (message_id INTEGER NOT NULL, member TEXT NOT NULL, PRIMARY KEY (message_id, member))",
     "CREATE INDEX IF NOT EXISTS messages_recipient ON messages (recipient, id)",
 )
@@ -68,7 +70,7 @@ class MailboxStore:
                 conn.execute("ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
+    def _connect(self) -> Generator[sqlite3.Connection, None, None]:
         conn = sqlite3.connect(self.path, timeout=self._timeout, isolation_level=None)
         try:
             yield conn

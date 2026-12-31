@@ -224,7 +224,7 @@ class ReasoningChainMiddleware(AgentMiddleware[ReasoningChainState, ContextT, Re
 
     def __init__(self) -> None:
         self.chain = ReasoningChain()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build reasoning chain tools."""

@@ -234,7 +234,7 @@ class DeepResearchMiddleware(AgentMiddleware[DeepResearchState, ContextT, Respon
 
     def __init__(self) -> None:
         self.task = ResearchTask()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build deep research tools."""

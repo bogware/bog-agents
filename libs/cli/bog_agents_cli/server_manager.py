@@ -24,11 +24,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
-
     from bog_agents_cli.mcp_tools import MCPSessionManager
     from bog_agents_cli.remote_client import RemoteAgent
     from bog_agents_cli.server import ServerProcess
+
+from collections.abc import AsyncGenerator
 
 from bog_agents_cli._server_config import ServerConfig
 from bog_agents_cli._server_constants import ENV_PREFIX as _ENV_PREFIX
@@ -324,7 +324,7 @@ async def server_session(
     interactive: bool = True,
     host: str = "127.0.0.1",
     port: int = 2024,
-) -> AsyncIterator[tuple[RemoteAgent, ServerProcess]]:
+) -> AsyncGenerator[tuple[RemoteAgent, ServerProcess], None]:
     """Async context manager that starts a server and guarantees cleanup.
 
     Wraps `start_server_and_get_agent` so callers don't need to duplicate the

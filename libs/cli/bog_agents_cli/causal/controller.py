@@ -120,7 +120,7 @@ class CausalController:
                 self._middleware.set_enabled(True)
             self._enabled = True
             return (
-                f"Causal recording: ON (session {self._active.session_id}). "  # type: ignore[union-attr]
+                f"Causal recording: ON (session {self._active.session_id}). "  # ty: ignore[missing-union-attribute]
                 "New prompts will be traced."
             )
         if self._middleware is not None:

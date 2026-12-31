@@ -324,7 +324,7 @@ class CitationsMiddleware(AgentMiddleware[CitationsState, ContextT, ResponseT]):
     def __init__(self, *, require_citations: bool = True) -> None:
         self.registry = CitationRegistry()
         self._require_citations = require_citations
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build citation tools."""

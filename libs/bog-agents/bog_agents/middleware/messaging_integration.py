@@ -99,7 +99,7 @@ class MessagingIntegrationMiddleware(AgentMiddleware[MessagingIntegrationState, 
 
     def __init__(self) -> None:
         self.store = MessagingStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build the messaging integration tools."""

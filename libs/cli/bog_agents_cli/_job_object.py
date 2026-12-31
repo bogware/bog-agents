@@ -30,7 +30,7 @@ def _kernel32() -> Any:  # noqa: ANN401 — a ctypes WinDLL with typed entry poi
     import ctypes
     from ctypes import wintypes
 
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # ty: ignore[unresolved-attribute]
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # ty: ignore[missing-attribute]
     k32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
     k32.CreateJobObjectW.restype = wintypes.HANDLE
     k32.SetInformationJobObject.argtypes = [

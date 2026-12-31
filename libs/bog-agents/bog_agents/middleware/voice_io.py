@@ -73,7 +73,7 @@ class VoiceIOMiddleware(AgentMiddleware[VoiceIOState, ContextT, ResponseT]):
 
     def __init__(self) -> None:
         self.store = VoiceStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build the voice I/O tools."""

@@ -66,23 +66,22 @@ def propose_from_dreamscape(
             "Model output (first 400 chars):\n"
             f"{yaml_preview}"
         )
+    saved_name = run.saved_path.name if run.saved_path is not None else "?"
     if run.active:
         count, err = controller.middleware.reload()
         lines = [
-            f"⚡ Auto-activated rule: {run.saved_path.name}",
+            f"⚡ Auto-activated rule: {saved_name}",
             f"  → wrote to {run.saved_path}",
             f"  → {count} rule(s) now active",
         ]
         if err:
             lines.append(f"  → reload warning: {err}")
-        lines.append(
-            f"  → revert by removing {run.saved_path.name} and running /expert reload"
-        )
+        lines.append(f"  → revert by removing {saved_name} and running /expert reload")
         return "\n".join(lines)
     return (
-        f"Saved proposal: {run.saved_path.name}\n"
+        f"Saved proposal: {saved_name}\n"
         f"  → review with /expert proposals\n"
-        f"  → approve with /expert proposals approve {run.saved_path.name}\n"
+        f"  → approve with /expert proposals approve {saved_name}\n"
         f"  → or skip staging next time with: /expert propose --apply"
     )
 

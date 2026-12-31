@@ -304,7 +304,7 @@ class SavedPromptsMiddleware(AgentMiddleware[SavedPromptsState, ContextT, Respon
     def __init__(self, *, backend: BACKEND_TYPES, sources: list[str]) -> None:
         self._backend = backend
         self.sources = sources
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _get_backend(self, state: SavedPromptsState, runtime: Runtime, config: RunnableConfig) -> BackendProtocol:
         """Resolve backend from instance or factory.
@@ -326,7 +326,7 @@ class SavedPromptsMiddleware(AgentMiddleware[SavedPromptsState, ContextT, Respon
                 config=config,
                 tool_call_id=None,
             )
-            return self._backend(tool_runtime)  # ty: ignore[call-top-callable]
+            return self._backend(tool_runtime)  # ty: ignore[call-to-function-with-unknown-signature]
         return self._backend
 
     def _build_tools(self) -> list[BaseTool]:

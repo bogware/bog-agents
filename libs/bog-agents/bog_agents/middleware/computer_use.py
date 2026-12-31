@@ -72,7 +72,7 @@ class ComputerUseMiddleware(AgentMiddleware[ComputerUseState, ContextT, Response
 
     def __init__(self) -> None:
         self.session = DesktopSession(session_id="default")
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         mw = self
