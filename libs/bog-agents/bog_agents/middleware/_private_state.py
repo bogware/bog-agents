@@ -6,10 +6,6 @@ schemas. Consumers that build state *by hand* -- most notably the sub-agent
 middleware, which forwards a curated slice of parent state into a child graph --
 need to know which keys those are without hard-coding a list that silently rots
 whenever a schema grows a field.
-
-This module is deliberately named `_private_state` rather than `_state`: the
-latter name is already taken in this package by the unrelated `MiddlewareState`
-lock holder.
 """
 
 from __future__ import annotations
