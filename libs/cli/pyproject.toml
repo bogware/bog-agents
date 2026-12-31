@@ -142,7 +142,7 @@ all-providers = [
 ]
 # Sandbox integrations (heavy dependencies, install only if needed)
 sandbox = [
-    "langsmith[sandbox]>=0.7.7",
+    "langsmith[sandbox]>=0.18.0",
     "daytona>=0.113.0,<1.0.0",
     "modal>=0.65.0,<2.0.0",
     "runloop-api-client>=0.69.0",
@@ -150,7 +150,7 @@ sandbox = [
 daytona-sandbox = ["daytona>=0.113.0,<1.0.0"]
 modal-sandbox = ["modal>=0.65.0,<2.0.0"]
 runloop-sandbox = ["runloop-api-client>=0.69.0"]
-langsmith-sandbox = ["langsmith[sandbox]>=0.7.7"]
+langsmith-sandbox = ["langsmith[sandbox]>=0.18.0"]
 # Web search
 web-search = ["tavily-python>=0.7.21,<1.0.0"]
 # Interactive-TUI driving (PTY harness). `pyte` renders a clean terminal grid

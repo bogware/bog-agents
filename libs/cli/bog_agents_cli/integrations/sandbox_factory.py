@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import shlex
 import string
-import tempfile
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -60,7 +59,9 @@ def _run_sandbox_setup(backend: SandboxBackendProtocol, setup_script_path: str) 
 _PROVIDER_TO_WORKING_DIR = {
     "daytona": "/home/daytona",
     "docker": "/workspace",
-    "langsmith": tempfile.gettempdir(),
+    # A path inside the sandbox, not this machine's temp directory (which is
+    # a Windows path on Windows and a per-user folder on macOS).
+    "langsmith": "/tmp",  # noqa: S108
     "modal": "/workspace",
     "runloop": "/home/user",
 }
