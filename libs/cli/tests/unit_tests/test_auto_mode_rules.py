@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from bog_agents_cli import auto_mode
 from bog_agents_cli.auto_mode import (
     AutoDecision,
     AutoModeRuleEngine,
@@ -830,3 +832,128 @@ class TestResolveRiskJudge:
         auto_mode._JUDGE_CACHE.clear()
         judge, desc = auto_mode.resolve_risk_judge(AutoModeSettings())
         assert judge is None and desc.startswith("unavailable")
+
+
+class TestReviewOnAReasoningModel:
+    """Claude Haiku 5.5 reasons before it answers: a thinking block comes first."""
+
+    @staticmethod
+    def _reply(text: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            content=[
+                SimpleNamespace(type="thinking", thinking=""),
+                SimpleNamespace(type="text", text=text),
+            ]
+        )
+
+    def _client(self, text: str) -> AsyncMock:
+        client = AsyncMock()
+        client.messages.create = AsyncMock(return_value=self._reply(text))
+        return client
+
+    async def test_the_verdict_is_read_from_the_text_block(self) -> None:
+        client = self._client('{"risky": false, "reason": "runs the tests"}')
+        with patch("anthropic.AsyncAnthropic", return_value=client):
+            is_risky, reason = await haiku_risk_eval("execute", {"command": "pytest"})
+
+        assert is_risky is False
+        assert reason == "runs the tests"
+
+    async def test_the_request_leaves_room_for_reasoning_and_a_verdict(self) -> None:
+        client = self._client('{"risky": true, "reason": "deletes files"}')
+        with patch("anthropic.AsyncAnthropic", return_value=client):
+            await haiku_risk_eval("execute", {"command": "rm -rf build"})
+
+        sent = client.messages.create.await_args.kwargs
+        assert sent["model"] == auto_mode.REVIEW_MODEL == "claude-haiku-5-5"
+        assert sent["max_tokens"] >= 1024
+
+    async def test_a_review_asks_for_no_reasoning(self) -> None:
+        client = self._client('{"risky": false, "reason": "ok"}')
+        with patch("anthropic.AsyncAnthropic", return_value=client):
+            await haiku_risk_eval("execute", {"command": "ls"})
+
+        assert client.messages.create.await_args.kwargs["thinking"] == {
+            "type": "disabled"
+        }
+
+    async def test_a_model_that_must_reason_is_asked_again_without_the_setting(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import anthropic
+        import httpx
+
+        monkeypatch.setattr(auto_mode, "_THINKING_REQUIRED", set())
+        refused = anthropic.BadRequestError(
+            "thinking.type: disabled is not supported",
+            response=httpx.Response(
+                400, request=httpx.Request("POST", "https://api.anthropic.com")
+            ),
+            body=None,
+        )
+        client = AsyncMock()
+        client.messages.create = AsyncMock(
+            side_effect=[
+                refused,
+                self._reply('{"risky": true, "reason": "drops a table"}'),
+                self._reply('{"risky": false, "reason": "lists files"}'),
+            ]
+        )
+        with patch("anthropic.AsyncAnthropic", return_value=client):
+            first = await haiku_risk_eval(
+                "execute", {"command": "x"}, model="claude-sonnet-5-6"
+            )
+            second = await haiku_risk_eval(
+                "execute", {"command": "ls"}, model="claude-sonnet-5-6"
+            )
+
+        assert first == (True, "drops a table")
+        assert second == (False, "lists files")
+        calls = client.messages.create.await_args_list
+        assert ["thinking" in call.kwargs for call in calls] == [True, False, False]
+
+    async def test_a_reply_with_no_text_block_is_treated_as_risky(self) -> None:
+        client = AsyncMock()
+        client.messages.create = AsyncMock(
+            return_value=SimpleNamespace(
+                content=[SimpleNamespace(type="thinking", thinking="")]
+            )
+        )
+        with patch("anthropic.AsyncAnthropic", return_value=client):
+            is_risky, _reason = await haiku_risk_eval("execute", {"command": "ls"})
+
+        assert is_risky is True
+
+    async def test_the_session_judge_reads_the_text_block_too(self) -> None:
+        text = '{"assessments": [{"index": 0, "risk": "low", "reason": "read-only"}]}'
+        client = self._client(text)
+        with patch("anthropic.AsyncAnthropic", return_value=client):
+            judge = auto_mode._anthropic_sdk_judge(
+                auto_mode.REVIEW_MODEL, auto_mode.REVIEW_FALLBACK_MODEL
+            )
+            assert judge is not None
+            reply = await judge("review these")
+
+        assert reply == text
+
+    async def test_preflight_questions_are_read_from_the_text_block(self) -> None:
+        client = self._client('{"questions": ["Which branch?"]}')
+        with patch("anthropic.AsyncAnthropic", return_value=client):
+            questions = await auto_mode.haiku_preflight_check("ship it")
+
+        assert questions == ["Which branch?"]
+
+    def test_settings_without_a_model_review_with_the_current_haiku(self) -> None:
+        cfg = auto_mode.HaikuEvalConfig.from_dict({})
+
+        assert (cfg.model, cfg.fallback_model) == (
+            "claude-haiku-5-5",
+            "claude-haiku-4-5",
+        )
+
+    def test_a_configured_model_is_kept(self) -> None:
+        cfg = auto_mode.HaikuEvalConfig.from_dict(
+            {"model": "claude-haiku-4-5-20251001"}
+        )
+
+        assert cfg.model == "claude-haiku-4-5-20251001"
