@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.15](https://github.com/bogware/bog-agents/compare/bog-agents-daemon==0.9.14...bog-agents-daemon==0.9.15) (2026-12-31)
+
+
+### Bug Fixes
+
+* **cli:** honour BOG_AGENTS_HOME everywhere in the CLI, SDK and daemon ([981dfc2](https://github.com/bogware/bog-agents/commit/981dfc269b73175c7c59a36ce1abfc275dd7f30b))
+* **daemon:** keep the token, pid file and job store under BOG_AGENTS_HOME ([7ff3fe5](https://github.com/bogware/bog-agents/commit/7ff3fe58277cba94a0455f97b872ffd6c45872db))
+* **daemon:** price each request of a run with its cache split ([0d0a0a5](https://github.com/bogware/bog-agents/commit/0d0a0a526fb2b4edbd4720495fbe31cd50e44da0))
+* **sdk:** price current models at their list rates, cache reads included ([726c919](https://github.com/bogware/bog-agents/commit/726c91998222daa6bc422f2bf01c45e5efb42586))
+
 ## [0.9.14](https://github.com/bogware/bog-agents/compare/bog-agents-daemon==0.9.13...bog-agents-daemon==0.9.14) (2026-09-06)
 
 
