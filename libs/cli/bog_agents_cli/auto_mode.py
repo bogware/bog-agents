@@ -212,14 +212,31 @@ _AMBIGUITY_PATTERNS: tuple[tuple[str, str], ...] = (
 RiskJudge = Callable[[str], Awaitable[str]]
 """An injected risk judge: takes the evaluator prompt, returns the model text (v6 CLI-9)."""
 
+REVIEW_MODEL = "claude-haiku-5-5"
+"""The Anthropic model that reviews uncertain tool calls when none is configured."""
+
+REVIEW_FALLBACK_MODEL = "claude-haiku-4-5"
+"""Tried when `REVIEW_MODEL` is not found (an account or gateway that lacks it)."""
+
+_REVIEW_MAX_TOKENS = 4096
+"""Output allowance for one review call.
+
+A batched review writes one line per pending call (about 45 tokens each), and a
+model that reasons first bills that reasoning as output too. A verdict cut
+short is unparseable and is treated as risky.
+"""
+
+_THINKING_REQUIRED: set[str] = set()
+"""Review models that refused `thinking: disabled` in this process."""
+
 
 @dataclass
 class HaikuEvalConfig:
     """Configuration for the Haiku risk evaluator."""
 
     enabled: bool = True
-    model: str = "claude-haiku-4-5-20251001"
-    fallback_model: str = "claude-haiku-4-5"
+    model: str = REVIEW_MODEL
+    fallback_model: str = REVIEW_FALLBACK_MODEL
     for_shell_commands: bool = True
     for_destructive_ops: bool = True
 
@@ -228,8 +245,8 @@ class HaikuEvalConfig:
         """Construct from a plain dict (e.g. from JSON settings)."""
         return cls(
             enabled=bool(d.get("enabled", True)),
-            model=str(d.get("model", "claude-haiku-4-5-20251001")),
-            fallback_model=str(d.get("fallback_model", "claude-haiku-4-5")),
+            model=str(d.get("model", REVIEW_MODEL)),
+            fallback_model=str(d.get("fallback_model", REVIEW_FALLBACK_MODEL)),
             for_shell_commands=bool(d.get("for_shell_commands", True)),
             for_destructive_ops=bool(d.get("for_destructive_ops", True)),
         )
@@ -678,6 +695,58 @@ def _message_text(response: Any) -> str:  # noqa: ANN401 — LangChain message o
     return str(content)
 
 
+def _anthropic_reply_text(msg: Any) -> str:  # noqa: ANN401 — an `anthropic` Message
+    """Return the text of an Anthropic SDK reply, skipping its thinking blocks.
+
+    A model that reasons first puts a thinking block ahead of the answer, so the
+    first block is not always the text.
+    """
+    parts = [getattr(block, "text", None) for block in getattr(msg, "content", [])]
+    return "".join(part for part in parts if isinstance(part, str))
+
+
+async def _anthropic_review(
+    client: Any,  # noqa: ANN401 — an `anthropic.AsyncAnthropic`
+    model: str,
+    prompt: str,
+    *,
+    system: str | None = None,
+) -> str:
+    """Send one review prompt to `model` and return the reply text.
+
+    A review is a short classification, so reasoning is switched off: on Claude
+    Haiku 5.5 that halves the wait for a batched review with the same grades. A
+    model that cannot run without reasoning rejects the setting with a 400; it
+    is then asked again without it, and remembered.
+
+    Args:
+        client: The Anthropic SDK client.
+        model: Model id to ask.
+        prompt: The review prompt (sent as the user message).
+        system: Optional system prompt.
+
+    Returns:
+        The text of the reply (empty when it holds no text block).
+    """
+    import anthropic  # type: ignore[import-untyped]
+
+    request: dict[str, Any] = {
+        "model": model,
+        "max_tokens": _REVIEW_MAX_TOKENS,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if system:
+        request["system"] = system
+    if model not in _THINKING_REQUIRED:
+        try:
+            msg = await client.messages.create(**request, thinking={"type": "disabled"})
+        except anthropic.BadRequestError:
+            _THINKING_REQUIRED.add(model)
+        else:
+            return _anthropic_reply_text(msg)
+    return _anthropic_reply_text(await client.messages.create(**request))
+
+
 def default_judge_spec(
     active_provider: str | None, active_model: str | None, configured: str | None = None
 ) -> str | None:
@@ -728,12 +797,7 @@ def _anthropic_sdk_judge(model: str, fallback_model: str) -> RiskJudge | None:
         last_exc: Exception | None = None
         for attempt_model in models_to_try:
             try:
-                msg = await client.messages.create(
-                    model=attempt_model,
-                    max_tokens=400,
-                    messages=[{"role": "user", "content": prompt}],
-                )
-                return str(msg.content[0].text)
+                return await _anthropic_review(client, attempt_model, prompt)
             except anthropic.NotFoundError as exc:
                 last_exc = exc
                 continue
@@ -799,8 +863,8 @@ async def haiku_risk_eval(
     tool_name: str,
     tool_args: dict[str, Any],
     *,
-    model: str = "claude-haiku-4-5-20251001",
-    fallback_model: str = "claude-haiku-4-5",
+    model: str = REVIEW_MODEL,
+    fallback_model: str = REVIEW_FALLBACK_MODEL,
     invoke: RiskJudge | None = None,
 ) -> tuple[bool, str]:
     """Ask a review model whether a tool call is risky.
@@ -808,8 +872,8 @@ async def haiku_risk_eval(
     Only called when the rule engine's verdict is ``default`` (no pattern
     matched). Returns (is_risky, reason).
 
-    Retries with ``fallback_model`` when the primary model is not found (e.g.
-    after a version-dated snapshot is retired by the API).
+    Retries with ``fallback_model`` when the primary model is not found (an
+    account or gateway that does not serve it).
 
     Args:
         tool_name: Name of the tool.
@@ -855,12 +919,9 @@ async def haiku_risk_eval(
     client = anthropic.AsyncAnthropic()
     for attempt_model in models_to_try:
         try:
-            msg = await client.messages.create(
-                model=attempt_model,
-                max_tokens=80,
-                messages=[{"role": "user", "content": prompt}],
+            return _parse_risk_verdict(
+                await _anthropic_review(client, attempt_model, prompt)
             )
-            return _parse_risk_verdict(msg.content[0].text)
         except anthropic.NotFoundError:
             if attempt_model != models_to_try[-1]:
                 logger.warning(
@@ -926,13 +987,13 @@ def detect_ambiguities(prompt: str) -> list[str]:
 async def haiku_preflight_check(
     prompt: str,
     *,
-    model: str = "claude-haiku-4-5-20251001",
-    fallback_model: str = "claude-haiku-4-5",
+    model: str = REVIEW_MODEL,
+    fallback_model: str = REVIEW_FALLBACK_MODEL,
 ) -> list[str]:
     """Use Haiku to generate clarifying questions for an ambiguous prompt.
 
-    Retries with ``fallback_model`` when the primary model is not found (e.g.
-    after a version-dated snapshot is retired by the API).
+    Retries with ``fallback_model`` when the primary model is not found (an
+    account or gateway that does not serve it).
 
     Args:
         prompt: The user's prompt to check.
@@ -965,13 +1026,9 @@ async def haiku_preflight_check(
     client = anthropic.AsyncAnthropic()
     for attempt_model in models_to_try:
         try:
-            msg = await client.messages.create(
-                model=attempt_model,
-                max_tokens=200,
-                system=system,
-                messages=[{"role": "user", "content": user_msg}],
-            )
-            text = msg.content[0].text.strip()
+            text = (
+                await _anthropic_review(client, attempt_model, user_msg, system=system)
+            ).strip()
             m = re.search(r"\{.*\}", text, re.DOTALL)
             if m:
                 data = json.loads(m.group(0))
