@@ -553,16 +553,50 @@ class TestSlashDispatch:
         assert "hi" in import_out
 
     def test_import_refuses_tampered(self, tmp_path: Path, isolated_key: Path):
+        # The summary has a space in it so that the edit below can only land
+        # in the frame. The two letters used before also turned up by chance
+        # inside the base64 public key now and then, and the test then damaged
+        # the key instead of the frame.
         ledger = open_session(tmp_path)
-        ledger.record(EventKind.USER_MESSAGE, actor="user", summary="hi")
+        ledger.record(EventKind.USER_MESSAGE, actor="user", summary="hello there")
         ledger.close()
         trace_dispatch(f"/tracefile export {ledger.session_id}", tmp_path)
         files = list((tmp_path / ".bog-agents" / "tracefiles").glob("*.trace"))
         assert files
         text = files[0].read_text(encoding="utf-8")
-        files[0].write_text(text.replace("hi", "HACKED"), encoding="utf-8")
+        assert text.count("hello there") == 1
+        files[0].write_text(text.replace("hello there", "HACKED"), encoding="utf-8")
         out = trace_dispatch(f"/tracefile import {files[0]}", tmp_path)
         assert "refused unverified TraceFile" in out
+        assert "Merkle chain broken" in out
+
+    @pytest.mark.parametrize(
+        "damaged_key",
+        [
+            "_0iP5u5j11vKk4aCJiq2HACKEDYPRKj_CoOhTeptF-Yzr9I=",  # recorded: 35 bytes once decoded
+            "not base64 at all",
+        ],
+    )
+    def test_import_refuses_a_damaged_public_key(
+        self, tmp_path: Path, isolated_key: Path, damaged_key: str
+    ):
+        ledger = open_session(tmp_path)
+        ledger.record(EventKind.USER_MESSAGE, actor="user", summary="hello there")
+        ledger.close()
+        trace_dispatch(f"/tracefile export {ledger.session_id}", tmp_path)
+        (exported,) = (tmp_path / ".bog-agents" / "tracefiles").glob("*.trace")
+        text = exported.read_text(encoding="utf-8")
+        key = read_tracefile(exported).public_key_b64
+        assert text.count(key) == 1
+        exported.write_text(text.replace(key, damaged_key), encoding="utf-8")
+
+        imported = trace_dispatch(f"/tracefile import {exported}", tmp_path)
+        verified = trace_dispatch(f"/tracefile verify {exported}", tmp_path)
+
+        assert "refused unverified TraceFile" in imported
+        assert "hello there" not in imported
+        assert "signature_ok: False" in verified
+        assert verified.startswith("✗")
 
     def test_unparseable_args(self, tmp_path: Path):
         out = trace_dispatch('/tracefile export "unbalanced', tmp_path)
