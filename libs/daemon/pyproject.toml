@@ -33,7 +33,7 @@ dependencies = [
     # 5-field parser: correct ranges/steps/lists/macros and, crucially,
     # get_next()-based catch-up so a scheduled slot missed during downtime
     # still fires once on restart.
-    "croniter>=2.0.0,<7.0.0",
+    "croniter>=2.0.0,<9.0.0",
     # Event-driven file-change triggers (inotify/FSEvents/ReadDirectoryChangesW)
     # replacing 30s os.walk polling; the scheduler falls back to polling if the
     # observer can't start on a given platform/filesystem.
