@@ -69,7 +69,9 @@ class TestPersona:
             assert needle in out
 
     def test_load_persona_no_settings(self, tmp_path: Path):
-        with patch.object(Path, "home", return_value=tmp_path):
+        with patch.dict(
+            "os.environ", {"BOG_AGENTS_HOME": str(tmp_path / ".bog-agents")}
+        ):
             p = load_persona()
         # No overrides → identical to default.
         assert p.name == DEFAULT_PEAT_PERSONA.name
@@ -88,7 +90,9 @@ class TestPersona:
                 }
             )
         )
-        with patch.object(Path, "home", return_value=tmp_path):
+        with patch.dict(
+            "os.environ", {"BOG_AGENTS_HOME": str(tmp_path / ".bog-agents")}
+        ):
             p = load_persona()
         assert p.name == "Sage"
         # Default goals preserved + new appended.
@@ -108,7 +112,9 @@ class TestPersona:
                 }
             )
         )
-        with patch.object(Path, "home", return_value=tmp_path):
+        with patch.dict(
+            "os.environ", {"BOG_AGENTS_HOME": str(tmp_path / ".bog-agents")}
+        ):
             p = load_persona()
         assert p.goals == ["only goal"]
 
@@ -126,7 +132,9 @@ class TestPersona:
                 }
             )
         )
-        with patch.object(Path, "home", return_value=tmp_path):
+        with patch.dict(
+            "os.environ", {"BOG_AGENTS_HOME": str(tmp_path / ".bog-agents")}
+        ):
             p = load_persona()
         assert p.goals == ["g"]
         assert p.style == ["s"]
@@ -143,7 +151,9 @@ class TestPersona:
         (project / ".bog-agents" / "settings.json").write_text(
             json.dumps({"peat": {"goals": ["project-goal"]}})
         )
-        with patch.object(Path, "home", return_value=user_home):
+        with patch.dict(
+            "os.environ", {"BOG_AGENTS_HOME": str(user_home / ".bog-agents")}
+        ):
             p = load_persona(project_root=project)
         assert "user-goal" in p.goals
         assert "project-goal" in p.goals
@@ -152,7 +162,9 @@ class TestPersona:
         bog_dir = tmp_path / ".bog-agents"
         bog_dir.mkdir()
         (bog_dir / "settings.json").write_text("not json {{")
-        with patch.object(Path, "home", return_value=tmp_path):
+        with patch.dict(
+            "os.environ", {"BOG_AGENTS_HOME": str(tmp_path / ".bog-agents")}
+        ):
             p = load_persona()
         assert p.name == DEFAULT_PEAT_PERSONA.name
 
@@ -160,7 +172,9 @@ class TestPersona:
         bog_dir = tmp_path / ".bog-agents"
         bog_dir.mkdir()
         (bog_dir / "settings.json").write_text("x" * (2 * 1024 * 1024))
-        with patch.object(Path, "home", return_value=tmp_path):
+        with patch.dict(
+            "os.environ", {"BOG_AGENTS_HOME": str(tmp_path / ".bog-agents")}
+        ):
             p = load_persona()
         assert p.name == DEFAULT_PEAT_PERSONA.name
 

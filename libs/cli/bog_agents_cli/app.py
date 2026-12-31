@@ -29,6 +29,7 @@ from textual.message import Message
 from textual.screen import ModalScreen
 
 from bog_agents_cli._debug import configure_debug_logging
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.auto_mode import approval_timeout_seconds
 from bog_agents_cli.changes_controller import (
     maybe_reorder_diff,
@@ -4392,7 +4393,7 @@ class BogAgentsApp(App):
         rest = parts[1].strip() if len(parts) > 1 else ""
 
         # Default search dir
-        default_dir = Path.home() / ".bog-agents" / "harbor-results"
+        default_dir = bog_agents_home() / "harbor-results"
 
         # ---- status / no subcommand ----
         if not subcommand or subcommand == "status":
@@ -8744,7 +8745,7 @@ class BogAgentsApp(App):
                 return
 
             # Read PID for the header
-            pid_file = Path.home() / ".bog-agents" / "daemon" / "daemon.pid"
+            pid_file = bog_agents_home() / "daemon" / "daemon.pid"
             try:
                 pid_str = (
                     pid_file.read_text(encoding="utf-8").strip()
@@ -8932,7 +8933,7 @@ class BogAgentsApp(App):
                     AppMessage("Usage: /ambient add <pipeline-name>")
                 )
                 return
-            pipelines_dir = Path.home() / ".bog-agents" / "pipelines"
+            pipelines_dir = bog_agents_home() / "pipelines"
             pipeline_path = pipelines_dir / f"{pipeline_name}.yaml"
             if not pipeline_path.exists():
                 await self._mount_message(
@@ -9047,9 +9048,9 @@ class BogAgentsApp(App):
             await self._mount_message(AppMessage(format_build_help()))
             return
 
-        user_skills_dir = Path.home() / ".bog-agents" / "skills"
-        pipelines_dir = Path.home() / ".bog-agents" / "pipelines"
-        library_path = Path.home() / ".bog-agents" / "prompt_library.toml"
+        user_skills_dir = bog_agents_home() / "skills"
+        pipelines_dir = bog_agents_home() / "pipelines"
+        library_path = bog_agents_home() / "prompt_library.toml"
 
         # ---- skill builder ----
         if kind == "skill":
@@ -9733,7 +9734,7 @@ class BogAgentsApp(App):
         await self._mount_message(UserMessage(command))
 
         raw_arg = command.strip()[len("/keybindings") :].strip().lower()
-        config_dir = Path.home() / ".bog-agents"
+        config_dir = bog_agents_home()
         keybindings_path = config_dir / "keybindings.json"
 
         if raw_arg == "path":
@@ -11258,9 +11259,7 @@ class BogAgentsApp(App):
                     path_str = tok
             if path_str is None:
                 stamp = _time.strftime("%Y%m%d-%H%M%S")
-                export_path = (
-                    _Path.home() / ".bog-agents" / f"telemetry-export-{stamp}.json"
-                )
+                export_path = bog_agents_home() / f"telemetry-export-{stamp}.json"
             else:
                 export_path = _Path(path_str).expanduser()  # noqa: ASYNC240 — local-disk only, no I/O on this line
 
@@ -16565,7 +16564,7 @@ class BogAgentsApp(App):
                 watch_config_from_dict,
             )
 
-            pipelines_dir = Path.home() / ".bog-agents" / "pipelines"
+            pipelines_dir = bog_agents_home() / "pipelines"
             if not pipelines_dir.exists():
                 return
 
@@ -16632,7 +16631,7 @@ class BogAgentsApp(App):
         try:
             import yaml
 
-            pipelines_dir = Path.home() / ".bog-agents" / "pipelines"
+            pipelines_dir = bog_agents_home() / "pipelines"
             pipeline_data: dict | None = None
             for path in pipelines_dir.glob("*.y*ml"):
                 try:

@@ -11,10 +11,12 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
-_BENCHMARKS_DIR: Path = Path.home() / ".bog-agents" / "benchmarks"
-_TRAJECTORIES_DIR: Path = Path.home() / ".bog-agents" / "trajectories"
+_BENCHMARKS_DIR: Path = bog_agents_home() / "benchmarks"
+_TRAJECTORIES_DIR: Path = bog_agents_home() / "trajectories"
 
 
 def _load_yaml(path: Path) -> dict:

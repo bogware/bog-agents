@@ -69,6 +69,7 @@ class TestSafeSubprocessStderr:
         """When stderr is broken, ``sys.stderr`` is swapped during the block."""
         # Force home dir to tmp so we don't pollute the real ~/.bog-agents.
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         monkeypatch.setattr(
             "bog_agents_cli._subprocess_stderr._stderr_handle_is_usable",
             lambda: False,
@@ -94,6 +95,7 @@ class TestSafeSubprocessStderr:
     ) -> None:
         """The original stderr is restored when the block raises."""
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         monkeypatch.setattr(
             "bog_agents_cli._subprocess_stderr._stderr_handle_is_usable",
             lambda: False,
@@ -132,6 +134,7 @@ class TestMcpStdioDefaultErrlogPatch:
         outside the block, the original default is restored.
         """
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         monkeypatch.setattr(
             "bog_agents_cli._subprocess_stderr._stderr_handle_is_usable",
             lambda: False,
@@ -178,6 +181,7 @@ class TestMcpStdioDefaultErrlogPatch:
         silent no-op (which is the bug a previous patch attempt had).
         """
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         monkeypatch.setattr(
             "bog_agents_cli._subprocess_stderr._stderr_handle_is_usable",
             lambda: False,
@@ -219,6 +223,7 @@ class TestMcpStdioDefaultErrlogPatch:
     ) -> None:
         """Missing mcp package must NOT crash the context manager."""
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         monkeypatch.setattr(
             "bog_agents_cli._subprocess_stderr._stderr_handle_is_usable",
             lambda: False,
@@ -236,11 +241,13 @@ class TestTailMcpStderrLog:
 
     def test_returns_empty_when_log_missing(self, monkeypatch, tmp_path: Path) -> None:
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         # Don't create the log file.
         assert tail_mcp_stderr_log() == ""
 
     def test_returns_empty_for_empty_log(self, monkeypatch, tmp_path: Path) -> None:
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         log_dir = tmp_path / ".bog-agents" / "logs"
         log_dir.mkdir(parents=True)
         (log_dir / "mcp-stderr.log").write_text("")
@@ -248,6 +255,7 @@ class TestTailMcpStderrLog:
 
     def test_returns_last_n_bytes(self, monkeypatch, tmp_path: Path) -> None:
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         log_dir = tmp_path / ".bog-agents" / "logs"
         log_dir.mkdir(parents=True)
         log = log_dir / "mcp-stderr.log"
@@ -263,6 +271,7 @@ class TestTailMcpStderrLog:
     ) -> None:
         """OSError during read returns ``""`` instead of propagating."""
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         log_dir = tmp_path / ".bog-agents" / "logs"
         log_dir.mkdir(parents=True)
         # Create the file then make .open() raise via monkeypatch.
@@ -304,6 +313,7 @@ class TestInstallSafeSubprocessStderrDefault:
         """When stderr is broken, the log file is opened and held."""
         monkeypatch.setattr(_stderr_mod, "_stderr_handle_is_usable", lambda: False)
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         assert install_safe_subprocess_stderr_default() is True
         held = _stderr_mod._INSTALLED_SAFE_STDERR
         assert held is not None
@@ -313,6 +323,7 @@ class TestInstallSafeSubprocessStderrDefault:
         """Calling twice doesn't reopen the log or re-patch defaults."""
         monkeypatch.setattr(_stderr_mod, "_stderr_handle_is_usable", lambda: False)
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         install_safe_subprocess_stderr_default()
         first = _stderr_mod._INSTALLED_SAFE_STDERR
         # Second call: should NOT replace the file handle.
@@ -325,6 +336,7 @@ class TestDiagnosticInfo:
 
     def test_returns_expected_shape(self, monkeypatch, tmp_path: Path) -> None:
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / ".bog-agents"))
         info = diagnostic_info()
         assert "platform" in info
         assert "stderr_class" in info

@@ -50,6 +50,7 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.io_utils import atomic_write_text
 from bog_agents_cli.vars_store import _secure_owner_only
 
@@ -113,7 +114,7 @@ def _default_store_path() -> Path:
     Returns:
         Path to the default trust store file.
     """
-    return Path.home() / ".bog-agents" / ".state" / "skill_trust.json"
+    return bog_agents_home() / ".state" / "skill_trust.json"
 
 
 def _normalize(target_dir: Path | str) -> str:

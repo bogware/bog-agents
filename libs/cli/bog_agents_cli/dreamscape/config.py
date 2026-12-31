@@ -34,6 +34,8 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 _DREAMSCAPE_FILENAME = "dreamscape.toml"
@@ -390,7 +392,7 @@ DreamscapeFeatureConfig = (
 
 def dreamscape_config_path() -> Path:
     """Canonical path to the dreamscape TOML the user edits directly."""
-    return Path.home() / ".bog-agents" / _DREAMSCAPE_FILENAME
+    return bog_agents_home() / _DREAMSCAPE_FILENAME
 
 
 def dreamscape_active_path() -> Path:
@@ -402,7 +404,7 @@ def dreamscape_active_path() -> Path:
     truth at next agent build); the dashboard simply notes when the
     active file is missing.
     """
-    return Path.home() / ".bog-agents" / _DREAMSCAPE_ACTIVE_FILENAME
+    return bog_agents_home() / _DREAMSCAPE_ACTIVE_FILENAME
 
 
 def write_active_runtime_config(cfg: DreamscapeConfig) -> Path | None:

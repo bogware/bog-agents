@@ -28,6 +28,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 
@@ -83,8 +85,8 @@ def _persona_dirs(*, project_root: Path | None, home: Path | None = None) -> lis
     Higher-priority directories override personas with the same id from
     lower-priority ones.
     """
-    home_dir = home if home is not None else Path.home()
-    dirs: list[Path] = [home_dir / ".bog-agents" / _PERSONAS_DIRNAME]
+    config_dir = home / ".bog-agents" if home is not None else bog_agents_home()
+    dirs: list[Path] = [config_dir / _PERSONAS_DIRNAME]
     if project_root is not None:
         dirs.append(project_root / ".bog-agents" / _PERSONAS_DIRNAME)
     return dirs

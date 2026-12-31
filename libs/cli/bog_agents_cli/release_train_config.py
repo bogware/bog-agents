@@ -33,6 +33,8 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 _FILENAME = "release-train.toml"
@@ -164,7 +166,7 @@ class ReleaseTrainConfig:
 
 def release_train_config_path() -> Path:
     """Canonical path to the release-train TOML."""
-    return Path.home() / ".bog-agents" / _FILENAME
+    return bog_agents_home() / _FILENAME
 
 
 _CACHED_CONFIG: ReleaseTrainConfig | None = None

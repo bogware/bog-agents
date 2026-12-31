@@ -29,8 +29,9 @@ import logging
 import time
 import urllib.request
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
+
+from bog_agents_cli._env_vars import bog_agents_home
 
 logger = logging.getLogger(__name__)
 
@@ -830,7 +831,7 @@ _DEFAULT_CATALOG_URL = (
     "https://raw.githubusercontent.com/bogware/bog-agents/main/catalog/mcp-servers.json"
 )
 _CACHE_TTL_SECONDS = 24 * 60 * 60  # 24 hours
-_CACHE_PATH = Path.home() / ".bog-agents" / ".mcp-catalog-cache.json"
+_CACHE_PATH = bog_agents_home() / ".mcp-catalog-cache.json"
 
 # Module-level in-process cache (avoids repeated disk reads within one session).
 _remote_cache: dict[str, Any] | None = None

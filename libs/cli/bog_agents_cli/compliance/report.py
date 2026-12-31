@@ -29,6 +29,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.causal.ledger import CausalEvent
 from bog_agents_cli.compliance.audit_pack import (
     AuditPack,
@@ -144,7 +145,7 @@ _KEY_LENGTH_BYTES = 32
 
 def _key_path() -> Path:
     """Where the per-machine HMAC secret lives."""
-    return Path.home() / ".bog-agents" / _KEY_FILENAME
+    return bog_agents_home() / _KEY_FILENAME
 
 
 def _load_or_create_key() -> bytes:

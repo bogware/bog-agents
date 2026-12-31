@@ -24,6 +24,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 if TYPE_CHECKING:
     import tarfile
     import zipfile
@@ -68,7 +70,7 @@ RIPGREP_ASSETS: dict[tuple[str, str], tuple[str, str]] = {
 }
 """`(sys.platform, normalized arch) -> (asset filename, sha256 hex)`."""
 
-BIN_DIR: Path = Path.home() / ".bog-agents" / "bin"
+BIN_DIR: Path = bog_agents_home() / "bin"
 """Directory holding managed binaries. Prepended to `PATH` on startup."""
 
 OFFLINE_ENV = "BOG_AGENTS_OFFLINE"

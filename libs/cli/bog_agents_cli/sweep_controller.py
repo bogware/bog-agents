@@ -36,6 +36,7 @@ from typing import Any
 
 from bog_agents.middleware.street_sweeper import StreetSweeperMiddleware, SweepLog
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.io_utils import atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ _CONTROLLERS_LOCK = threading.Lock()
 
 def _ledger_path() -> Path:
     """Return the path to the persistent lifetime-savings ledger."""
-    return Path.home() / ".bog-agents" / "street_sweeper_ledger.json"
+    return bog_agents_home() / "street_sweeper_ledger.json"
 
 
 def get_sweep_controller(working_dir: Path | str) -> SweepController:

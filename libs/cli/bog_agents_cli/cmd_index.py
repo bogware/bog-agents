@@ -16,7 +16,9 @@ from pathlib import Path
 
 from bog_agents.git_env import hardened_git_env
 
-_INDEX_BASE: Path = Path.home() / ".bog-agents" / "index"
+from bog_agents_cli._env_vars import bog_agents_home
+
+_INDEX_BASE: Path = bog_agents_home() / "index"
 _MAX_FILE_SIZE = 500 * 1024  # 500 KB
 _SYMBOL_PATTERN = re.compile(
     r"^\s*(?:def |class |function |const |let |var |export (?:default )?(?:function |class )?)"

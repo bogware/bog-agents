@@ -33,6 +33,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -240,7 +242,7 @@ def _resolve_memory(value: str, cwd: Path) -> str:
     # Check project memory (.bog-agents.md) and global memory (~/.bog-agents/memory.md)
     search_files = [
         cwd / ".bog-agents.md",
-        Path.home() / ".bog-agents" / "memory.md",
+        bog_agents_home() / "memory.md",
     ]
     query = value.lower().replace("-", " ").replace("_", " ")
 
@@ -278,7 +280,7 @@ def _resolve_skill(value: str, cwd: Path) -> str:
     """Inject a skill definition."""
     # Skills are stored in ~/.bog-agents/skills/ or .bog-agents/skills/
     search_dirs = [
-        Path.home() / ".bog-agents" / "skills",
+        bog_agents_home() / "skills",
         cwd / ".bog-agents" / "skills",
     ]
     for skills_dir in search_dirs:

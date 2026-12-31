@@ -58,6 +58,8 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import IO, Any
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 # Cap MCP stderr log at 5 MB. When exceeded we truncate-on-open.
@@ -66,7 +68,7 @@ _MAX_LOG_BYTES = 5 * 1024 * 1024
 
 def _ensure_log_path() -> Path:
     """Return ``~/.bog-agents/logs/mcp-stderr.log``, creating the dir."""
-    log_dir = Path.home() / ".bog-agents" / "logs"
+    log_dir = bog_agents_home() / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     return log_dir / "mcp-stderr.log"
 

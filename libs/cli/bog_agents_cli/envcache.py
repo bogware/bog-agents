@@ -60,7 +60,7 @@ def default_cache_root() -> Path:
 
         return bog_agents_home() / "envcache"
     except Exception:
-        return Path.home() / ".bog-agents" / "envcache"
+        return bog_agents_home() / "envcache"
 
 
 def lock_hash(repo_dir: str | Path, name: str) -> tuple[str, str] | None:

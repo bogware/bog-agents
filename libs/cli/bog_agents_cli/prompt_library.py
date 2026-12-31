@@ -30,9 +30,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
-_LIBRARY_PATH = Path.home() / ".bog-agents" / "prompt_library.toml"
+_LIBRARY_PATH = bog_agents_home() / "prompt_library.toml"
 _VAR_RE = re.compile(r"\{\{(\w+)\}\}")
 
 # Module-level cache — cleared by clear_cache()

@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,7 +49,7 @@ def get_plugins_dir(*, create: bool = True) -> Path:
     Returns:
         Path to plugins directory.
     """
-    plugins_dir = Path.home() / ".bog-agents" / "plugins"
+    plugins_dir = bog_agents_home() / "plugins"
     if create:
         plugins_dir.mkdir(parents=True, exist_ok=True)
     return plugins_dir
@@ -59,7 +61,7 @@ def get_skills_dir() -> Path:
     Returns:
         Path to skills directory.
     """
-    skills_dir = Path.home() / ".bog-agents" / "skills"
+    skills_dir = bog_agents_home() / "skills"
     skills_dir.mkdir(parents=True, exist_ok=True)
     return skills_dir
 

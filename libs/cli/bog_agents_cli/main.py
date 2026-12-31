@@ -6,6 +6,8 @@
 # Suppress deprecation warnings from langchain_core (e.g., Pydantic V1 on Python 3.14+)
 import warnings
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 warnings.filterwarnings("ignore", module="langchain_core._api.deprecation")
 
 import argparse
@@ -2192,7 +2194,7 @@ def cli_main() -> None:
             def resolve_prompt(name: str, variables: dict) -> str:
                 cands = [
                     Path.cwd() / ".bog-agents" / "prompt_library.toml",
-                    Path.home() / ".bog-agents" / "prompt_library.toml",
+                    bog_agents_home() / "prompt_library.toml",
                 ]
                 for p in cands:
                     if p.is_file():
@@ -2226,8 +2228,8 @@ def cli_main() -> None:
             cands = [
                 Path.cwd() / ".bog-agents" / "pipelines" / f"{pipeline_name}.yaml",
                 Path.cwd() / ".bog-agents" / "pipelines" / f"{pipeline_name}.yml",
-                Path.home() / ".bog-agents" / "pipelines" / f"{pipeline_name}.yaml",
-                Path.home() / ".bog-agents" / "pipelines" / f"{pipeline_name}.yml",
+                bog_agents_home() / "pipelines" / f"{pipeline_name}.yaml",
+                bog_agents_home() / "pipelines" / f"{pipeline_name}.yml",
             ]
             yaml_path = next((c for c in cands if c.is_file()), None)
             if yaml_path is None:

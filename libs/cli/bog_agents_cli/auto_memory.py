@@ -22,6 +22,7 @@ from pathlib import Path
 
 from langchain_core.tools import BaseTool, tool
 
+from bog_agents_cli._env_vars import bog_agents_home
 from bog_agents_cli.io_utils import atomic_write_text
 
 logger = logging.getLogger(__name__)
@@ -31,7 +32,7 @@ _PROVENANCE = (
     "<!-- bog-agents auto-memories: written by the agent via the `remember` "
     "tool. Safe to edit, reorganize, or delete. -->"
 )
-_GLOBAL_MEMORY = Path.home() / ".bog-agents" / "memory.md"
+_GLOBAL_MEMORY = bog_agents_home() / "memory.md"
 VALID_SCOPES = ("project", "global")
 
 

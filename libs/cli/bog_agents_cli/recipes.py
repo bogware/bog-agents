@@ -23,6 +23,8 @@ from pathlib import Path
 
 from bog_agents.findings_store import FINDINGS_FORMAT_INSTRUCTIONS
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 
@@ -326,7 +328,7 @@ def is_installed(
 
 def _default_pipelines_dir() -> Path:
     """Return ``~/.bog-agents/pipelines``, creating the parent if needed."""
-    return Path.home() / ".bog-agents" / "pipelines"
+    return bog_agents_home() / "pipelines"
 
 
 __all__ = [

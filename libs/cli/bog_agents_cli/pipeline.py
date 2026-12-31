@@ -44,9 +44,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
-_PIPELINES_DIR = Path.home() / ".bog-agents" / "pipelines"
+_PIPELINES_DIR = bog_agents_home() / "pipelines"
 _VAR_RE_STR = r"\{\{(\w[\w.]*)\}\}"
 
 # ---------------------------------------------------------------------------

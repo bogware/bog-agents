@@ -19,6 +19,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
+from bog_agents_cli._env_vars import bog_agents_home
+
 logger = logging.getLogger(__name__)
 
 OPENAI_DETECTION_EXACT: frozenset[str] = frozenset(
@@ -740,7 +742,7 @@ _CACHE_TTL_SECONDS = 7 * 24 * 3600  # one week — refreshable on demand
 
 def _default_cache_path() -> Path:
     """Return the canonical path to the on-disk model catalog cache."""
-    return Path.home() / ".bog-agents" / _CACHE_FILENAME
+    return bog_agents_home() / _CACHE_FILENAME
 
 
 def load_cached_catalog(
