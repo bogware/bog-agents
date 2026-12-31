@@ -114,8 +114,20 @@ def job_spent_today_usd(job: AmbientJob) -> float:
         return 0.0
 
 
-def _record_job_spend(job: AmbientJob, *, input_tokens: int, output_tokens: int) -> float:
-    """Price a run's tokens for the job's model and record them under the job's scope."""
+def _record_job_spend(job: AmbientJob, *, input_tokens: int, output_tokens: int, usd: float | None = None) -> float:
+    """Record a run's spend under the job's scope.
+
+    Args:
+        job: The job that ran.
+        input_tokens: Prompt tokens across the run's requests.
+        output_tokens: Generated tokens across the run's requests.
+        usd: The run's cost when its requests were priced one by one (cache
+            reads and long prompts at their own rates); `None` prices the token
+            totals at the model's base rates.
+
+    Returns:
+        The dollars recorded; `0.0` for an unpriced model or an empty run.
+    """
     from bog_agents.middleware.cost_tracker import price_for_model
     from bog_agents.spend_ledger import daemon_scope
 
@@ -124,7 +136,8 @@ def _record_job_spend(job: AmbientJob, *, input_tokens: int, output_tokens: int)
     price = price_for_model(job.model or "")
     if price is None:
         return 0.0
-    usd = (input_tokens * price[0] + output_tokens * price[1]) / 1_000_000
+    if usd is None:
+        usd = (input_tokens * price[0] + output_tokens * price[1]) / 1_000_000
     try:
         ledger = _spend_ledger()
         try:
@@ -138,14 +151,17 @@ def _record_job_spend(job: AmbientJob, *, input_tokens: int, output_tokens: int)
 
 async def _collect_stream(job: AmbientJob, agent: Any, stream_input: Any, config: dict[str, Any] | None) -> str:
     """Drain one `astream` pass, returning the last AI text; raise `BudgetPausedError` on a budget interrupt."""
+    from bog_agents.middleware.cost_tracker import usage_cost_usd
+
     result_output = ""
     tokens_in = 0
     tokens_out = 0
+    usd = 0.0
     stream = agent.astream(stream_input, config=config) if config is not None else agent.astream(stream_input)
     async for chunk in stream:
         payload = _budget_interrupt_payload(chunk)
         if payload is not None:
-            _record_job_spend(job, input_tokens=tokens_in, output_tokens=tokens_out)
+            _record_job_spend(job, input_tokens=tokens_in, output_tokens=tokens_out, usd=usd)
             raise BudgetPausedError(payload, agent=agent, config=config or {})
         if not isinstance(chunk, dict):
             continue
@@ -168,7 +184,8 @@ async def _collect_stream(job: AmbientJob, agent: Any, stream_input: Any, config
                 if isinstance(usage, dict):
                     tokens_in += int(usage.get("input_tokens") or 0)
                     tokens_out += int(usage.get("output_tokens") or 0)
-    _record_job_spend(job, input_tokens=tokens_in, output_tokens=tokens_out)
+                    usd += usage_cost_usd(job.model or "", usage) or 0.0
+    _record_job_spend(job, input_tokens=tokens_in, output_tokens=tokens_out, usd=usd)
     return result_output
 
 
