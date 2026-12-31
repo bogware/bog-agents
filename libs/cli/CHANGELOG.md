@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.10.1](https://github.com/bogware/bog-agents/compare/bog-agents-cli==0.10.0...bog-agents-cli==0.10.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **ci:** attach release files before the github release is published ([#237](https://github.com/bogware/bog-agents/issues/237)) ([25008af](https://github.com/bogware/bog-agents/commit/25008afcd9b4c89ee6f1f12a7e864e7cbbb36d92))
+* **cli:** end the session server when the session is killed on linux and macos ([#238](https://github.com/bogware/bog-agents/issues/238)) ([c2a0333](https://github.com/bogware/bog-agents/commit/c2a03337aae1707ba78526d05d9c2600582dba52))
+* **cli:** start langsmith sandboxes from snapshots instead of the removed template api ([#233](https://github.com/bogware/bog-agents/issues/233)) ([1c1e3e0](https://github.com/bogware/bog-agents/commit/1c1e3e06e4f40e6a4f1b6aa93e1c0a868b1c61dd))
+* **cli:** stop the mcp login callback server waiting on a reverse dns lookup ([#240](https://github.com/bogware/bog-agents/issues/240)) ([939da52](https://github.com/bogware/bog-agents/commit/939da523312165bd991fa3a6749817e0f7ec21fc))
+
 ## [0.10.0](https://github.com/bogware/bog-agents/compare/bog-agents-cli==0.9.15...bog-agents-cli==0.10.0) (2026-12-31)
 
 
