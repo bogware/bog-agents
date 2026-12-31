@@ -68,7 +68,15 @@ When a release PR is merged, `release.yml` runs:
 1. **Build** — creates sdist + wheel
 2. **Test** — installs the built package, runs import check + unit tests
 3. **Publish** — uploads to PyPI via trusted publishing (OIDC)
-4. **GitHub Release** — creates a release with artifacts
+4. **GitHub Release** — attaches the sdist, the wheel and (for the CLI) the
+   standalone Windows zip to the release, then publishes it
+
+The organisation enforces immutable releases: nothing can be attached to a
+release once it is published. So release-please creates each release as a
+**draft** with its tag (`draft` and `force-tag-creation` in
+`release-please-config.json`), and step 4 publishes it only after every file is
+attached. Keep those two settings and that step together: with a published
+release from release-please, every upload is refused.
 
 ## Release Order
 
@@ -100,6 +108,19 @@ For emergency releases outside the normal flow:
 gh pr list --state merged --search "release(bog-agents)" --limit 5
 gh pr edit <PR_NUMBER> --remove-label "autorelease: pending" --add-label "autorelease: tagged"
 ```
+
+### A release is still a draft
+
+The package reached PyPI, or failed before it, and the GitHub release was never
+published. Look at the run of the **Release** workflow for that package:
+
+- If a job failed before **github-release**, fix the cause and re-run the failed
+  jobs. The draft is published when **github-release** succeeds.
+- If PyPI already has the version and only **github-release** failed, re-run
+  that job. It attaches the files again and publishes.
+
+A draft and its tag can be deleted and recreated freely; a published release
+cannot be changed.
 
 ### Yanking a release
 
