@@ -351,7 +351,7 @@ and the `/cost` counterfactual; `operator_mode.py` only calls into it (`_persist
 at routing time, `operator_turn_finished` at turn end — `OperatorDecision` is frozen, so
 the id is set with `dataclasses.replace`). Rate-limit failover is the SDK's
 `middleware/provider_failover.py`; the CLI attaches it from `[models].fallbacks` for
-non-Bedrock models — keep Bedrock on `bedrock_resilience.py`, never both.
+non-Bedrock models — keep Bedrock on `bedrock_resilience.py`, never both. Same-model retries are `middleware/provider_retry.py`, attached inside the failover: the local policy for local runtimes, and the hosted policy (`retryable_at_request_start` + `retry_after_header`: 429 / 5xx / refused connection, never a timeout) for a client that makes a single attempt (`_client_never_retries`, today the Anthropic client with `max_retries=0`). Do not turn the Anthropic SDK's own retries back on: it would repeat a hung request for its whole deadline.
 
 **Sessions, queue, detach / attach (ROADMAP #56).** The SDK owns the data:
 `bog_agents/session_registry.py` (per-machine JSON records + heartbeat; never probe a

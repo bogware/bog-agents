@@ -22,14 +22,23 @@ What we DON'T retry on:
 Retries are emitted as ``provider.retry`` structured-log events when
 the CLI's observability module is importable; otherwise they are
 silent except for a warning log line.
+
+That default policy suits a local runtime. A hosted API wants a different
+one, and both parts are injectable: `retry_on` chooses which failures get
+another attempt (`retryable_at_request_start` retries rate limits and server
+errors but never a timeout), and `delay_for` supplies the wait the provider
+asked for (a `retry-after` header), which replaces the computed backoff and
+ends the retries when it is longer than `max_delay_s`.
 """
 
 from __future__ import annotations
 
 import asyncio
+import email.utils
 import logging
 import random
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from langchain.agents.middleware.types import AgentMiddleware
@@ -83,6 +92,83 @@ def _is_retryable(exc: BaseException) -> bool:
     return False
 
 
+_CONNECT_ERROR_NAMES = frozenset({"APIConnectionError", "ConnectError", "ConnectTimeout"})
+_RATE_LIMIT_STATUS = 429
+_SERVER_ERROR_FLOOR = 500
+_SERVER_ERROR_CEILING = 600
+
+
+def retryable_at_request_start(exc: BaseException, *, rate_limits: bool = True) -> bool:
+    """Whether `exc` is a hosted-API failure that happened before any output and may pass on its own.
+
+    Retries a refused request (HTTP 429 when `rate_limits`, any 5xx including
+    Anthropic's 529 "overloaded") and a connection that could not be opened.
+    It does not retry a timeout: a request that hung for its whole deadline
+    would make the user wait that long again, in silence. A status error is
+    raised when the response opens, so nothing has been streamed yet; an error
+    that arrives mid-stream carries the response's 200 and is left alone.
+
+    Args:
+        exc: The exception the model call raised.
+        rate_limits: Whether HTTP 429 counts. Pass `False` when something else
+            (a failover to another model) should handle rate limits.
+
+    Returns:
+        `True` when another attempt is worth making.
+    """
+    name = type(exc).__name__
+    if "Timeout" in name or isinstance(exc, TimeoutError):
+        return False
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int):
+        if status == _RATE_LIMIT_STATUS:
+            return rate_limits
+        return _SERVER_ERROR_FLOOR <= status < _SERVER_ERROR_CEILING
+    return name in _CONNECT_ERROR_NAMES
+
+
+def retry_after_header(exc: BaseException, *, now: float | None = None) -> float | None:
+    """The wait a failed request's `retry-after` header asks for, in seconds.
+
+    Reads only `retry-after-ms` and `retry-after`. The rate-limit *reset*
+    headers say when a quota window ends, which is a different question and is
+    what `provider_failover.retry_after_seconds` answers.
+
+    Args:
+        exc: The exception the model call raised; the header is looked for on
+            `exc.response.headers` and then `exc.headers`.
+        now: Current epoch seconds, for a header given as an HTTP date.
+
+    Returns:
+        Seconds to wait (never negative), or `None` when the header is absent or unreadable.
+    """
+    raw = getattr(getattr(exc, "response", None), "headers", None) or getattr(exc, "headers", None)
+    if raw is None:
+        return None
+    try:
+        headers = {str(k).lower(): str(v).strip() for k, v in dict(raw).items()}
+    except Exception:
+        return None
+    millis = headers.get("retry-after-ms")
+    if millis:
+        try:
+            return max(0.0, float(millis) / 1000.0)
+        except ValueError:
+            pass
+    value = headers.get("retry-after")
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        when = email.utils.parsedate_to_datetime(value).timestamp()
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, when - (time.time() if now is None else now))
+
+
 def _compute_delay(
     attempt: int,
     *,
@@ -125,6 +211,8 @@ def _emit_retry(*, attempt: int, delay_s: float, error_type: str, model: str | N
 
 __all__ = [
     "ProviderRetryMiddleware",
+    "retry_after_header",
+    "retryable_at_request_start",
 ]
 
 
@@ -156,7 +244,22 @@ class ProviderRetryMiddleware(AgentMiddleware[Any, Any, Any]):
         initial_delay_s: float = _DEFAULT_INITIAL_DELAY_S,
         max_delay_s: float = _DEFAULT_MAX_DELAY_S,
         backoff_factor: float = _DEFAULT_BACKOFF_FACTOR,
+        retry_on: Callable[[BaseException], bool] | None = None,
+        delay_for: Callable[[BaseException], float | None] | None = None,
     ) -> None:
+        """Set the retry policy.
+
+        Args:
+            max_attempts: Total attempts, the first one included.
+            initial_delay_s: Upper bound of the first backoff.
+            max_delay_s: Upper bound of any wait.
+            backoff_factor: Growth of the backoff bound per attempt.
+            retry_on: Which failures get another attempt. Defaults to the
+                transient-error heuristic described in the module docstring.
+            delay_for: The wait the provider asked for, in seconds, or `None`
+                when it did not say. A wait longer than `max_delay_s` ends the
+                retries and the failure is raised.
+        """
         super().__init__()
         if max_attempts < 1:
             msg = f"max_attempts must be >= 1, got {max_attempts}"
@@ -165,6 +268,33 @@ class ProviderRetryMiddleware(AgentMiddleware[Any, Any, Any]):
         self._initial_delay_s = max(0.0, initial_delay_s)
         self._max_delay_s = max(self._initial_delay_s, max_delay_s)
         self._backoff_factor = max(1.0, backoff_factor)
+        self._retry_on = retry_on or _is_retryable
+        self._delay_for = delay_for
+
+    def _next_delay(self, exc: BaseException, attempt: int) -> float | None:
+        """Seconds to wait before the next attempt, or `None` to give up now.
+
+        Args:
+            exc: The failure being retried.
+            attempt: How many attempts have failed so far.
+
+        Returns:
+            The wait, or `None` when the provider asked for longer than `max_delay_s`.
+        """
+        asked: float | None = None
+        if self._delay_for is not None:
+            try:
+                asked = self._delay_for(exc)
+            except Exception:
+                logger.debug("provider retry: delay_for raised; using backoff", exc_info=True)
+        if asked is not None:
+            return None if asked > self._max_delay_s else max(0.0, asked)
+        return _compute_delay(
+            attempt - 1,
+            initial_s=self._initial_delay_s,
+            factor=self._backoff_factor,
+            max_s=self._max_delay_s,
+        )
 
     async def awrap_model_call(  # type: ignore[override]
         self,
@@ -189,18 +319,15 @@ class ProviderRetryMiddleware(AgentMiddleware[Any, Any, Any]):
             except (KeyboardInterrupt, SystemExit):
                 raise
             except BaseException as exc:
-                if not _is_retryable(exc):
+                if not self._retry_on(exc):
                     raise
                 last_exc = exc
                 attempt += 1
                 if attempt >= self._max_attempts:
                     break
-                delay = _compute_delay(
-                    attempt - 1,
-                    initial_s=self._initial_delay_s,
-                    factor=self._backoff_factor,
-                    max_s=self._max_delay_s,
-                )
+                delay = self._next_delay(exc, attempt)
+                if delay is None:
+                    break
                 _emit_retry(
                     attempt=attempt,
                     delay_s=delay,
@@ -226,18 +353,15 @@ class ProviderRetryMiddleware(AgentMiddleware[Any, Any, Any]):
             except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):
                 raise
             except BaseException as exc:
-                if not _is_retryable(exc):
+                if not self._retry_on(exc):
                     raise
                 last_exc = exc
                 attempt += 1
                 if attempt >= self._max_attempts:
                     break
-                delay = _compute_delay(
-                    attempt - 1,
-                    initial_s=self._initial_delay_s,
-                    factor=self._backoff_factor,
-                    max_s=self._max_delay_s,
-                )
+                delay = self._next_delay(exc, attempt)
+                if delay is None:
+                    break
                 _emit_retry(
                     attempt=attempt,
                     delay_s=delay,
