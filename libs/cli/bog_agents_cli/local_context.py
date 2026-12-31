@@ -423,6 +423,25 @@ DETECT_CONTEXT_SCRIPT = build_detect_script()
 DETECT_CONTEXT_BODY = build_detect_script_body()
 
 
+def _executes_on_this_machine(backend: object) -> bool:
+    """Whether `backend.execute` runs its command on this machine.
+
+    A remote sandbox (Docker, Daytona, Modal, ...) runs commands in its own
+    Linux environment, whatever the host is, so host-specific shell handling
+    must not be applied to it.
+
+    Args:
+        backend: The backend the middleware was given; a composite backend is
+            judged by its default route, which is where `execute` goes.
+
+    Returns:
+        `False` for a `BaseSandbox`, `True` for everything else.
+    """
+    from bog_agents.backends.sandbox import BaseSandbox
+
+    return not isinstance(getattr(backend, "default", backend), BaseSandbox)
+
+
 def _find_bash_on_windows() -> str | None:
     """Locate a bash executable on Windows hosts.
 
@@ -508,10 +527,11 @@ class LocalContextMiddleware(AgentMiddleware):
         """
         # On Windows, the host shell is cmd.exe, which can't parse the bash
         # heredoc wrapper. Route through Git Bash directly when available;
-        # otherwise skip context detection cleanly.
+        # otherwise skip context detection cleanly. A sandbox runs the script
+        # in its own Linux shell, so it takes the plain form on every host.
         script: str
         cleanup_path: Path | None = None
-        if _IS_WINDOWS:
+        if _IS_WINDOWS and _executes_on_this_machine(self.backend):
             bash_path = _find_bash_on_windows()
             if bash_path is None:
                 logger.debug(
@@ -541,7 +561,7 @@ class LocalContextMiddleware(AgentMiddleware):
             # to clean up its own tempdir. LocalShellBackend's safety gate
             # would otherwise block this on every agent run.
             try:
-                result = self.backend.execute(script, allow_dangerous=True)
+                result = self.backend.execute(script, allow_dangerous=True)  # ty: ignore[unknown-argument]
             except TypeError:
                 # Backend doesn't accept allow_dangerous (e.g., sandbox); call without.
                 result = self.backend.execute(script)

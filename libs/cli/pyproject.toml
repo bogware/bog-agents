@@ -264,8 +264,9 @@ invalid-assignment = "ignore"
 # A few sites use ``request.__replace__`` (Python 3.13 dataclass dunder)
 # which ty types as ``object``. The runtime call is correct.
 call-non-callable = "ignore"
-# docker.py ExecuteResponse uses sandbox_id; langsmith client is dynamically typed
-unknown-argument = "ignore"
+# `unknown-argument` is deliberately NOT ignored here. It was, for one line in
+# docker.py that passed an argument its result type does not have, and that
+# hid the bug that made `--sandbox docker` unusable. Suppress it per line.
 no-matching-overload = "ignore"
 # langsmith client returned as object; winsound is Windows-only optional module
 unresolved-attribute = "ignore"

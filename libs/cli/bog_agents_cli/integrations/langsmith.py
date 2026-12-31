@@ -209,8 +209,12 @@ class LangSmithProvider(SandboxProvider):
         self._ensure_template(resolved_template_name, resolved_image_name)
 
         try:
+            # KNOWN BROKEN: langsmith replaced sandbox templates with snapshots;
+            # `get_template` / `create_template` / `template_name=` no longer
+            # exist, so creating a sandbox fails in `_ensure_template` above.
             sandbox = self._client.create_sandbox(
-                template_name=resolved_template_name, timeout=timeout
+                template_name=resolved_template_name,  # ty: ignore[unknown-argument]
+                timeout=timeout,
             )
         except Exception as e:
             msg = (
