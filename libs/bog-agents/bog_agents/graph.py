@@ -808,12 +808,15 @@ def create_agent(  # Complex graph assembly logic with many conditional branches
     # then provider prefix). Returns a null-object default when none is
     # registered, so the prompt overlay and extra-middleware application below
     # are no-ops out of the box.
+    # The named profile is resolved first: once a key has been used by name,
+    # a model with no profile of its own is not reported as a missed match.
+    _named_profile = named_harness_profile(f.harness_profile) if f.harness_profile else None
     _profile = _harness_profile_for_model(model, _model_spec)
-    if f.harness_profile:
+    if _named_profile is not None:
         # ROADMAP #54: a named profile (`lean`, or anything registered) layers
         # over the model's own so provider guidance survives and the named
         # profile's prompt / tool descriptions / exclusions win.
-        _profile = _merge_profiles(_profile, named_harness_profile(f.harness_profile))
+        _profile = _merge_profiles(_profile, _named_profile)
 
     # Apply harness-profile tool-description overrides up front, producing a
     # copied tool list (caller-owned tools are never mutated). No-op when the
