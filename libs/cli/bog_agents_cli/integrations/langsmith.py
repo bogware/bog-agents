@@ -1,11 +1,19 @@
-"""LangSmith sandbox backend implementation."""
+"""LangSmith sandbox backend implementation.
+
+Written against `langsmith>=0.18`: the `Sandboxes` client, sandboxes booted
+from snapshots. With no snapshot named, LangSmith boots its built-in
+`system/default` image (Ubuntu with Python, Node, git and the usual build
+tools). The template API earlier versions of this module called
+(`get_template`, `create_template`, `create_sandbox(template_name=...)`) no
+longer exists in the package.
+"""
 
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
-import time
 from typing import TYPE_CHECKING, Any
 
 from bog_agents.backends.protocol import (
@@ -15,23 +23,79 @@ from bog_agents.backends.protocol import (
     SandboxBackendProtocol,
 )
 from bog_agents.backends.sandbox import BaseSandbox
-from langsmith.sandbox import ResourceNotFoundError, SandboxClientError
+from langsmith.sandbox import (
+    CommandTimeoutError,
+    ResourceNotFoundError,
+    SandboxAuthenticationError,
+    SandboxClientError,
+)
 
 from bog_agents_cli.integrations.sandbox_provider import SandboxProvider
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from langsmith.sandbox import (
-        Sandbox,
-        SandboxClient,
-        SandboxTemplate,  # ty: ignore[missing-module-member]
-    )
+    from langsmith.sandbox import Sandbox, Sandboxes
+
+# LangSmith stops a sandbox that has been idle for ten minutes by default, and
+# a stop discards what was written to it. A person reading a diff is idle for
+# longer than that, so sessions ask for an hour. Must be a multiple of 60.
+SESSION_IDLE_TTL_SECONDS = 3600
+_TIMEOUT_EXIT_CODE = 124
+_WORKSPACE_ENV = "LANGSMITH_WORKSPACE_ID"
 
 
-# Default template configuration
-DEFAULT_TEMPLATE_NAME = "bog-agents-cli"
-DEFAULT_TEMPLATE_IMAGE = "python:3"
+def _service_reason(error: BaseException) -> str:
+    """Say why LangSmith refused a request, in the service's own words.
+
+    The package reports a refused request as `Client error '403 Forbidden' for
+    url ...` and keeps the body, which is where the reason is (`no plan
+    found`, a quota, a bad snapshot name), on the HTTP error it chains from.
+
+    Args:
+        error: The exception a sandbox call raised.
+
+    Returns:
+        The reason from the response body when there is one, otherwise the
+        exception's own message.
+    """
+    seen: BaseException | None = error
+    while seen is not None:
+        body = getattr(getattr(seen, "response", None), "text", None)
+        if isinstance(body, str) and body.strip():
+            try:
+                data = json.loads(body)
+            except ValueError:
+                return body.strip()[:300]
+            if isinstance(data, dict):
+                for key in ("error", "detail", "message"):
+                    if isinstance(data.get(key), str) and data[key].strip():
+                        return data[key].strip()
+            return body.strip()[:300]
+        seen = seen.__cause__
+    return str(error)
+
+
+def _workspace_hint(error: BaseException) -> str:
+    """Point at the workspace setting when a refusal looks like a missing one.
+
+    An organisation-level API key is refused with a bare `Forbidden` until the
+    request names a workspace.
+
+    Args:
+        error: The exception a sandbox call raised.
+
+    Returns:
+        A sentence to append to the error message, or an empty string.
+    """
+    if isinstance(error, SandboxAuthenticationError) and not os.environ.get(
+        _WORKSPACE_ENV
+    ):
+        return (
+            f" If this is an organisation-level API key, set {_WORKSPACE_ENV} "
+            "to the workspace to use."
+        )
+    return ""
 
 
 class LangSmithBackend(BaseSandbox):
@@ -70,7 +134,13 @@ class LangSmithBackend(BaseSandbox):
             ExecuteResponse with combined output, exit code, and truncation flag.
         """
         effective_timeout = timeout if timeout is not None else self._default_timeout
-        result = self._sandbox.run(command, timeout=effective_timeout)
+        try:
+            result = self._sandbox.run(command, timeout=effective_timeout)
+        except CommandTimeoutError:
+            return ExecuteResponse(
+                output=f"Command timed out after {effective_timeout}s",
+                exit_code=_TIMEOUT_EXIT_CODE,
+            )
 
         # Combine stdout and stderr (matching other backends' approach)
         output = result.stdout or ""
@@ -112,6 +182,14 @@ class LangSmithBackend(BaseSandbox):
                         path=path, content=None, error="file_not_found"
                     )
                 )
+            except SandboxClientError as e:
+                # One unreadable path must not lose the rest of the batch.
+                logger.debug("Failed to download %s: %s", path, e)
+                responses.append(
+                    FileDownloadResponse(
+                        path=path, content=None, error="permission_denied"
+                    )
+                )
 
         return responses
 
@@ -151,28 +229,41 @@ class LangSmithProvider(SandboxProvider):
     Manages LangSmith sandbox lifecycle using the LangSmith SDK.
     """
 
-    def __init__(self, api_key: str | None = None) -> None:
+    def __init__(
+        self, api_key: str | None = None, *, client: Sandboxes | None = None
+    ) -> None:
         """Initialize LangSmith provider.
 
         Args:
             api_key: LangSmith API key (defaults to LANGSMITH_API_KEY env var)
+            client: Sandbox client to use instead of building one from the
+                API key.
 
         Raises:
             ValueError: If LANGSMITH_API_KEY environment variable not set
         """
-        from langsmith import sandbox
+        if client is not None:
+            self._api_key = api_key
+            self._client: Sandboxes = client
+            return
+
+        from langsmith import Client, sandbox
 
         self._api_key = api_key or os.environ.get("LANGSMITH_API_KEY")
         if not self._api_key:
             msg = "LANGSMITH_API_KEY environment variable not set"
             raise ValueError(msg)
-        self._client: SandboxClient = sandbox.SandboxClient(api_key=self._api_key)
+        # Through a `Client`, not `Sandboxes(api_key=...)`: only the client
+        # form sends the workspace (LANGSMITH_WORKSPACE_ID), which an
+        # organisation-level key is refused without.
+        self._client = sandbox.Sandboxes(client=Client(api_key=self._api_key))
 
     def get_or_create(
         self,
         *,
         sandbox_id: str | None = None,
         timeout: int = 180,
+        snapshot: str | None = None,
         template: str | None = None,
         template_image: str | None = None,
         **kwargs: Any,
@@ -182,8 +273,13 @@ class LangSmithProvider(SandboxProvider):
         Args:
             sandbox_id: Optional existing sandbox name to reuse
             timeout: Timeout in seconds for sandbox startup (default: 180)
-            template: Template name for the sandbox
-            template_image: Docker image for the template
+            snapshot: Snapshot to boot from, as an id, `name:tag` or a bare
+                name. Omit for LangSmith's built-in default image.
+            template: Former name of `snapshot`, kept so existing callers
+                still work; `snapshot` wins when both are given.
+            template_image: No longer used. LangSmith does not build an image
+                when a sandbox starts; build a snapshot from the image once
+                and pass its name as `snapshot`.
             **kwargs: Additional LangSmith-specific parameters
 
         Returns:
@@ -201,46 +297,48 @@ class LangSmithProvider(SandboxProvider):
             try:
                 sandbox = self._client.get_sandbox(name=sandbox_id)
             except Exception as e:
-                msg = f"Failed to connect to existing sandbox '{sandbox_id}': {e}"
+                msg = (
+                    f"Failed to connect to existing sandbox '{sandbox_id}': "
+                    f"{_service_reason(e)}.{_workspace_hint(e)}"
+                )
                 raise RuntimeError(msg) from e
             return LangSmithBackend(sandbox)
 
-        resolved_template_name, resolved_image_name = self._resolve_template(
-            template, template_image
-        )
-
-        # Create new sandbox - ensure template exists first
-        self._ensure_template(resolved_template_name, resolved_image_name)
+        if template_image:
+            logger.warning(
+                "LangSmith sandboxes no longer start from a Docker image "
+                "(template_image=%r ignored); build a snapshot from it and "
+                "pass snapshot=<name>",
+                template_image,
+            )
+        reference = snapshot or template
+        source = f"snapshot '{reference}'" if reference else "the default image"
 
         try:
-            # KNOWN BROKEN: langsmith replaced sandbox templates with snapshots;
-            # `get_template` / `create_template` / `template_name=` no longer
-            # exist, so creating a sandbox fails in `_ensure_template` above.
             sandbox = self._client.create_sandbox(
-                template_name=resolved_template_name,  # ty: ignore[unknown-argument]
+                snapshot=reference,
                 timeout=timeout,
+                idle_ttl_seconds=SESSION_IDLE_TTL_SECONDS,
             )
         except Exception as e:
             msg = (
-                f"Failed to create sandbox from template "
-                f"'{resolved_template_name}': {e}"
+                f"Failed to create a LangSmith sandbox from {source}: "
+                f"{_service_reason(e)}.{_workspace_hint(e)}"
             )
             raise RuntimeError(msg) from e
 
-        # Verify sandbox is ready by polling
-        for _ in range(timeout // 2):
-            try:
-                result = sandbox.run("echo ready", timeout=5)
-                if result.exit_code == 0:
-                    break
-            except Exception:  # noqa: S110  # Sandbox not ready yet, continue polling
-                pass
-            time.sleep(2)
-        else:
-            # Cleanup on failure
+        # `create_sandbox` waits for the sandbox to report ready; one command
+        # confirms it actually accepts work before the session depends on it.
+        try:
+            result = sandbox.run("echo ready", timeout=30)
+            ready = result.exit_code == 0
+            detail = (result.stderr or result.stdout or "").strip()
+        except Exception as e:  # any failure here means "not usable"
+            ready, detail = False, str(e)
+        if not ready:
             with contextlib.suppress(Exception):
                 self._client.delete_sandbox(sandbox.name)
-            msg = f"LangSmith sandbox failed to start within {timeout} seconds"
+            msg = f"LangSmith sandbox started but does not run commands: {detail}"
             raise RuntimeError(msg)
 
         return LangSmithBackend(sandbox)
@@ -253,50 +351,3 @@ class LangSmithProvider(SandboxProvider):
             **kwargs: Additional parameters
         """
         self._client.delete_sandbox(sandbox_id)
-
-    @staticmethod
-    def _resolve_template(
-        template: SandboxTemplate | str | None,
-        template_image: str | None = None,
-    ) -> tuple[str, str]:
-        """Resolve template name and image from kwargs.
-
-        Returns:
-            Tuple of (template_name, template_image). Always returns values,
-            using defaults if not provided.
-        """
-        resolved_image = template_image or DEFAULT_TEMPLATE_IMAGE
-        if template is None:
-            return DEFAULT_TEMPLATE_NAME, resolved_image
-        if isinstance(template, str):
-            return template, resolved_image
-        # SandboxTemplate object - extract image if not provided
-        if template_image is None and template.image:
-            resolved_image = template.image
-        return template.name, resolved_image
-
-    def _ensure_template(
-        self,
-        template_name: str,
-        template_image: str,
-    ) -> None:
-        """Ensure template exists, creating it if needed.
-
-        Raises:
-            RuntimeError: If template check or creation fails
-        """
-        try:
-            self._client.get_template(template_name)
-        except ResourceNotFoundError as e:
-            if e.resource_type != "template":
-                msg = f"Unexpected resource not found: {e}"
-                raise RuntimeError(msg) from e
-            # Template doesn't exist, create it
-            try:
-                self._client.create_template(name=template_name, image=template_image)
-            except Exception as create_err:
-                msg = f"Failed to create template '{template_name}': {create_err}"
-                raise RuntimeError(msg) from create_err
-        except Exception as e:
-            msg = f"Failed to check template '{template_name}': {e}"
-            raise RuntimeError(msg) from e
