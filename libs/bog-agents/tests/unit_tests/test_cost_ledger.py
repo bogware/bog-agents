@@ -12,14 +12,14 @@ from bog_agents.middleware.cost_tracker import (
 
 class TestPricingNormalization:
     def test_plain_base_id(self) -> None:
-        assert price_for_model("claude-opus-4-6") == (15.0, 75.0)
+        assert price_for_model("claude-opus-4-6") == (5.0, 25.0)
 
     def test_provider_prefix_resolves(self) -> None:
         # CTX-3: exact-match used to miss this and bill the (5,15) default.
-        assert price_for_model("anthropic:claude-opus-4-6") == (15.0, 75.0)
+        assert price_for_model("anthropic:claude-opus-4-6") == (5.0, 25.0)
 
     def test_bedrock_id_resolves(self) -> None:
-        assert price_for_model("us.anthropic.claude-opus-4-6-v1:0") == (15.0, 75.0)
+        assert price_for_model("us.anthropic.claude-opus-4-6-v1:0") == (5.0, 25.0)
 
     def test_dated_suffix_resolves(self) -> None:
         assert price_for_model("claude-sonnet-4-6-20250107") == (3.0, 15.0)
@@ -28,8 +28,10 @@ class TestPricingNormalization:
         assert price_for_model("openrouter/anthropic/claude-sonnet-4-6") == (3.0, 15.0)
 
     def test_family_fallback(self) -> None:
-        # An unknown specific opus id falls back to the opus family, not default.
-        assert price_for_model("claude-opus-4-99") == (15.0, 75.0)
+        # An unknown specific opus id falls back to the opus family (its newest
+        # known model), not to the default and not to plain `claude-opus-4`.
+        assert price_for_model("claude-opus-4-99") == price_for_model("claude-opus-5-6")
+        assert price_for_model("claude-opus-4-99") != price_for_model("claude-opus-4")
 
     def test_unknown_returns_none(self) -> None:
         assert price_for_model("totally-made-up-model") is None
@@ -42,7 +44,7 @@ class TestPricingNormalization:
     def test_tracker_prices_prefixed_model_correctly(self) -> None:
         # The end-to-end CTX-3 fix: a full spec no longer bills at the default.
         opus = CostTracker(model_name="anthropic:claude-opus-4-6", input_tokens=1_000_000, output_tokens=1_000_000)
-        assert opus.estimated_cost_usd == 90.0  # 15 + 75, not the 5+15 default
+        assert opus.estimated_cost_usd == 30.0  # 5 + 25, not the 5+15 default
         default = CostTracker(model_name="unpriced-xyz", input_tokens=1_000_000, output_tokens=0)
         assert default.estimated_cost_usd == 5.0  # documented default for unpriced
 
@@ -59,8 +61,8 @@ class TestCostLedgerAttribution:
         ledger = CostLedger()
         ledger.tracker_for("a", model_name="claude-opus-4-6").record_usage(input_tokens=1_000_000)
         ledger.tracker_for("b", model_name="claude-haiku-4-5").record_usage(input_tokens=1_000_000)
-        # opus input 15 + haiku input 0.80
-        assert round(ledger.total_cost_usd, 2) == 15.80
+        # opus input 5 + haiku input 1
+        assert round(ledger.total_cost_usd, 2) == 6.00
         assert ledger.total_tokens == 2_000_000
 
     def test_format_tree_ranks_by_cost(self) -> None:
@@ -95,7 +97,7 @@ class TestRunawayCaps:
     def test_cost_cap_denies_when_exceeded(self) -> None:
         ledger = CostLedger(caps=RunawayCaps(max_cost_usd=10.0))
         assert ledger.check_cost().allowed is True
-        ledger.tracker_for("a", model_name="claude-opus-4-6").record_usage(input_tokens=1_000_000)  # $15
+        ledger.tracker_for("a", model_name="claude-opus-4-6").record_usage(input_tokens=3_000_000)  # $15
         decision = ledger.check_cost()
         assert decision.allowed is False
         assert "cost cap" in decision.reason
