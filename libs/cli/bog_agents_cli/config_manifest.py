@@ -562,9 +562,9 @@ _STATIC_OPTIONS: tuple[ConfigOption, ...] = (
     ConfigOption(
         key="sessions.auto_compact",
         group="Tools",
-        summary="Compact idle threads in `sessions.db` when a session starts: the mid-turn checkpoints of threads untouched for an hour are dropped, which keeps every conversation and each turn's rewind point but not the steps inside a turn. Off by default; `/threads compact` does the same on demand.",
+        summary="Compact idle threads in `sessions.db` when a session starts: the mid-turn checkpoints of threads untouched for an hour are dropped, which keeps every conversation and each turn's rewind point but not the steps inside a turn. On by default, because the database otherwise grows with the square of a thread's length; turn off to keep every step. `/threads compact` does the same on demand.",
         kind=OptionKind.BOOL,
-        default=False,
+        default=True,
         env_var=_env_vars.SESSIONS_AUTO_COMPACT,
         toml_keys=("sessions", "auto_compact"),
     ),

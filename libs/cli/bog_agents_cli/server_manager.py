@@ -281,7 +281,7 @@ async def start_server_and_get_agent(
         host=host, port=port, config_dir=work_dir, owns_config_dir=True
     )
     try:
-        # Opt-in housekeeping (`sessions.auto_compact`), off the startup path.
+        # Housekeeping (`sessions.auto_compact`, on by default), off the startup path.
         from bog_agents_cli.session_retention import start_auto_compact
 
         start_auto_compact()

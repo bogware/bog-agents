@@ -422,28 +422,59 @@ class TestCommand:
 
 
 class TestAutoCompact:
-    def test_off_by_default(self, db: _Db, monkeypatch: pytest.MonkeyPatch) -> None:
+    @staticmethod
+    def _wait_for_the_pass() -> None:
+        import threading
+
+        for thread in threading.enumerate():
+            if thread.name == "bog-agents-session-compact":
+                thread.join(timeout=30)
+
+    def test_on_by_default(self, db: _Db, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("BOG_AGENTS_SESSIONS_AUTO_COMPACT", raising=False)
+        db.turn("t", steps=6, seconds_ago=30 * DAY)
+
+        assert sr.start_auto_compact(db_path=db.path) is True
+        self._wait_for_the_pass()
+
+        assert len(db.ids("t")) == 2
+
+    @pytest.mark.parametrize("value", ["0", "false"])
+    def test_turning_it_off_keeps_every_step(
+        self, db: _Db, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("BOG_AGENTS_SESSIONS_AUTO_COMPACT", value)
         db.turn("t", steps=6, seconds_ago=30 * DAY)
         before = db.ids("t")
 
         assert sr.start_auto_compact(db_path=db.path) is False
         assert db.ids("t") == before
 
-    def test_opting_in_compacts_idle_threads_in_the_background(
+    def test_a_thread_used_in_the_last_hour_is_left_alone(
         self, db: _Db, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import threading
-
-        monkeypatch.setenv("BOG_AGENTS_SESSIONS_AUTO_COMPACT", "1")
-        db.turn("t", steps=6, seconds_ago=30 * DAY)
+        monkeypatch.delenv("BOG_AGENTS_SESSIONS_AUTO_COMPACT", raising=False)
+        db.turn("t", steps=6, seconds_ago=60)
+        before = db.ids("t")
 
         assert sr.start_auto_compact(db_path=db.path) is True
-        for thread in threading.enumerate():
-            if thread.name == "bog-agents-session-compact":
-                thread.join(timeout=30)
+        self._wait_for_the_pass()
 
-        assert len(db.ids("t")) == 2
+        assert db.ids("t") == before
+
+    def test_an_unreadable_option_means_off(
+        self, db: _Db, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from bog_agents_cli import config_manifest
+
+        def _broken(_key: str) -> bool:
+            msg = "config unreadable"
+            raise RuntimeError(msg)
+
+        monkeypatch.setattr(config_manifest, "resolve_option", _broken)
+        db.turn("t", steps=6, seconds_ago=30 * DAY)
+
+        assert sr.start_auto_compact(db_path=db.path) is False
 
 
 class _ToolCallingModel(GenericFakeChatModel):

@@ -619,7 +619,7 @@ def auto_compact_enabled() -> bool:
 
 
 def start_auto_compact(*, db_path: Path | None = None) -> bool:
-    """Compact idle threads on a background thread if the user opted in.
+    """Compact idle threads on a background thread unless the user turned it off.
 
     Called when a session starts. Never blocks and never raises: the pass
     runs on a daemon thread and a failure is only logged.
