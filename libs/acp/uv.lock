@@ -104,7 +104,7 @@ requires-dist = [
     { name = "langchain-openai", marker = "extra == 'openai'", specifier = ">=1.1.14,<2.0.0" },
     { name = "langgraph", specifier = ">=1.2.0,<2.0.0" },
     { name = "langsmith", marker = "extra == 'hub'", specifier = ">=0.10.9" },
-    { name = "pillow", marker = "extra == 'video'", specifier = ">=10.0.0,<13.0.0" },
+    { name = "pillow", marker = "extra == 'video'", specifier = ">=10.0.0,<14.0.0" },
     { name = "pyasn1", specifier = ">=0.6.4" },
     { name = "pygments", specifier = ">=2.20.0" },
     { name = "pypdf", marker = "extra == 'pdf'", specifier = ">=4.0.0" },
