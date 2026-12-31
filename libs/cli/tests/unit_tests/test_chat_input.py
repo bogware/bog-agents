@@ -1873,8 +1873,16 @@ class TestBackslashEnterNewline:
     pair and collapses it into a newline.
     """
 
-    async def test_backslash_then_enter_inserts_newline(self) -> None:
+    async def test_backslash_then_enter_inserts_newline(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Rapid backslash + enter should produce a newline, not submit."""
+        # The pairing rule is what is under test, not how fast this machine
+        # delivers two key presses: under a loaded test run they can land more
+        # than the real 150 ms apart, and the pair was then read as a submit.
+        monkeypatch.setattr(
+            "bog_agents_cli.widgets.chat_input._BACKSLASH_ENTER_GAP_SECONDS", 60.0
+        )
         app = _RecordingApp()
         async with app.run_test() as pilot:
             chat = app.query_one(ChatInput)
