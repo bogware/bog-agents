@@ -21,21 +21,55 @@ Environment variables:
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from bog_agents.backends.protocol import ExecuteResponse
+from bog_agents.backends.protocol import (
+    ExecuteResponse,
+    FileDownloadResponse,
+    FileUploadResponse,
+)
 from bog_agents.backends.sandbox import BaseSandbox
 
 from bog_agents_cli.integrations.sandbox_provider import SandboxError, SandboxProvider
+
+if TYPE_CHECKING:
+    from bog_agents.backends.protocol import FileOperationError
+
+logger = logging.getLogger(__name__)
 
 _DEFAULT_IMAGE = "python:3.11-slim"
 _DEFAULT_MEMORY = "2g"
 _DEFAULT_CPUS = "2.0"
 _CONTAINER_WORKDIR = "/workspace"
+_FILE_TRANSFER_TIMEOUT = 120
+
+# File transfer goes through `docker exec` with the bytes on stdin / stdout, so
+# binary content survives and nothing is staged on the host. The path is passed
+# as `$1`, never spliced into the script. Exit codes above 20 are ours.
+_EXIT_IS_DIRECTORY = 21
+_EXIT_NOT_FOUND = 22
+_EXIT_DENIED = 23
+_READ_SCRIPT = (
+    f'if [ -d "$1" ]; then exit {_EXIT_IS_DIRECTORY}; fi; '
+    f'if [ ! -e "$1" ]; then exit {_EXIT_NOT_FOUND}; fi; '
+    f'if [ ! -r "$1" ]; then exit {_EXIT_DENIED}; fi; '
+    'exec cat -- "$1"'
+)
+_WRITE_SCRIPT = (
+    f'if [ -d "$1" ]; then exit {_EXIT_IS_DIRECTORY}; fi; '
+    f'mkdir -p -- "$(dirname -- "$1")" 2>/dev/null || exit {_EXIT_DENIED}; '
+    f'cat > "$1" 2>/dev/null || exit {_EXIT_DENIED}'
+)
+_TRANSFER_ERRORS: dict[int, FileOperationError] = {
+    _EXIT_IS_DIRECTORY: "is_directory",
+    _EXIT_NOT_FOUND: "file_not_found",
+    _EXIT_DENIED: "permission_denied",
+}
 
 
 class DockerBackend(BaseSandbox):
@@ -72,7 +106,7 @@ class DockerBackend(BaseSandbox):
             timeout: Max seconds to wait (default: 300).
 
         Returns:
-            ExecuteResponse with stdout+stderr merged, exit_code, and container id.
+            ExecuteResponse with stdout and stderr merged and the exit code.
         """
         timeout = timeout or 300
         try:
@@ -87,20 +121,98 @@ class DockerBackend(BaseSandbox):
             return ExecuteResponse(
                 output=combined.strip(),
                 exit_code=result.returncode,
-                sandbox_id=self._container_id,
             )
         except subprocess.TimeoutExpired:
             return ExecuteResponse(
                 output=f"Command timed out after {timeout}s",
                 exit_code=124,
-                sandbox_id=self._container_id,
             )
         except Exception as exc:
             return ExecuteResponse(
                 output=f"docker exec failed: {exc}",
                 exit_code=1,
-                sandbox_id=self._container_id,
             )
+
+    def _transfer(
+        self, script: str, path: str, *, data: bytes | None = None
+    ) -> tuple[bytes | None, FileOperationError | None]:
+        """Run one file-transfer script in the container.
+
+        Args:
+            script: `_READ_SCRIPT` or `_WRITE_SCRIPT`.
+            path: Path inside the container (relative paths resolve against
+                the container's working directory).
+            data: Bytes to send on stdin for a write.
+
+        Returns:
+            `(stdout, None)` on success, `(None, error)` otherwise. A failure
+            that is not one of the script's own exit codes (a stopped
+            container, a timeout) is reported as `permission_denied`, the
+            closest of the standard codes, with the detail in the debug log.
+        """
+        if not path or "\x00" in path:
+            return None, "invalid_path"
+        argv = ["docker", "exec"]
+        if data is not None:
+            argv.append("-i")
+        argv += [self._container_id, "sh", "-c", script, "sh", path]
+        try:
+            result = subprocess.run(
+                argv,
+                input=data,
+                capture_output=True,
+                timeout=_FILE_TRANSFER_TIMEOUT,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.debug("docker file transfer failed for %s: %s", path, exc)
+            return None, "permission_denied"
+        if result.returncode != 0:
+            error = _TRANSFER_ERRORS.get(result.returncode)
+            if error is None:
+                logger.debug(
+                    "docker file transfer for %s exited %d: %s",
+                    path,
+                    result.returncode,
+                    result.stderr.decode("utf-8", "replace").strip(),
+                )
+                error = "permission_denied"
+            return None, error
+        return result.stdout, None
+
+    def download_files(self, paths: list[str]) -> list[FileDownloadResponse]:
+        """Read files out of the container.
+
+        Args:
+            paths: Paths inside the container.
+
+        Returns:
+            One response per path, in order. A file that cannot be read gets
+            an error code instead of content; the others are still returned.
+        """
+        responses: list[FileDownloadResponse] = []
+        for path in paths:
+            content, error = self._transfer(_READ_SCRIPT, path)
+            responses.append(
+                FileDownloadResponse(path=path, content=content, error=error)
+            )
+        return responses
+
+    def upload_files(self, files: list[tuple[str, bytes]]) -> list[FileUploadResponse]:
+        """Write files into the container, creating parent directories.
+
+        Args:
+            files: `(path, content)` pairs; paths are inside the container.
+
+        Returns:
+            One response per file, in order. A file that cannot be written
+            gets an error code; the others are still written.
+        """
+        responses: list[FileUploadResponse] = []
+        for path, content in files:
+            _out, error = self._transfer(_WRITE_SCRIPT, path, data=content)
+            responses.append(FileUploadResponse(path=path, error=error))
+        return responses
 
 
 class DockerProvider(SandboxProvider):
@@ -250,13 +362,17 @@ class DockerProvider(SandboxProvider):
             raise SandboxError(msg)
 
         container_id = result.stdout.strip()[:12]
-        backend = DockerBackend(container_id, image=self._image)
-
-        # Bootstrap: install pip if missing (slim images often omit it)
-        backend.execute(
-            "which pip3 || (apt-get update -qq && apt-get install -y -qq python3-pip)"
-        )
-
+        try:
+            backend = DockerBackend(container_id, image=self._image)
+            # Bootstrap: install pip if missing (slim images often omit it)
+            backend.execute(
+                "which pip3 || "
+                "(apt-get update -qq && apt-get install -y -qq python3-pip)"
+            )
+        except BaseException:
+            # The container is already running; do not leave it behind.
+            self.delete(sandbox_id=container_id)
+            raise
         return backend
 
     def _attach(self, sandbox_id: str) -> DockerBackend:

@@ -72,7 +72,8 @@ def _build_model(spec: str) -> BaseChatModel:
         from langchain_anthropic import ChatAnthropic
 
         name = spec.split(":", 1)[-1] if ":" in spec else spec
-        return ChatAnthropic(model_name=name, max_tokens=300, timeout=30, stop=None)
+        # `max_tokens` is the field name; the checker only sees its alias.
+        return ChatAnthropic(model_name=name, max_tokens=300, timeout=30, stop=None)  # ty: ignore[unknown-argument]
 
 
 async def run_forever(
