@@ -151,7 +151,7 @@ class ActionLog:
             try:
                 bundle["signature"] = sign(signed_payload(bundle))
                 bundle["signer"] = signer_id
-            except Exception:  # noqa: BLE001 - an unsigned export is still an export
+            except Exception:
                 logger.warning("action log export could not be signed", exc_info=True)
         return bundle
 

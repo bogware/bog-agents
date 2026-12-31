@@ -466,7 +466,7 @@ class StreetSweeperMiddleware(AgentMiddleware):
         self._fallback_thread_id: str | None = None
         # Cross-call memo for per-text SHA-1 / normalization / truncation.
         self._memo = _SweepTextMemo()
-        self.tools: list[BaseTool] = [self._build_recall_tool()]
+        self.tools = [self._build_recall_tool()]
 
     def set_backend(self, backend: BACKEND_TYPES | None) -> None:
         """Point the sweeper at a backend for offload/recall.
@@ -827,7 +827,7 @@ class StreetSweeperMiddleware(AgentMiddleware):
                 config=config,
                 tool_call_id=None,
             )
-            return self._backend(tool_runtime)  # ty: ignore[call-top-callable]
+            return self._backend(tool_runtime)  # ty: ignore[call-to-function-with-unknown-signature]
         return self._backend
 
     def _pending_offloads(self, offloads: list[tuple[str, str, str]]) -> list[tuple[str, str]]:

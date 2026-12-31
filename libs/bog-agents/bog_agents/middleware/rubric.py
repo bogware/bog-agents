@@ -680,7 +680,7 @@ class RubricMiddleware(AgentMiddleware[RubricState, ContextT, ResponseT]):
         # not handled here -- they're `BaseException` subclasses, not
         # `Exception`, so they propagate up the call stack and preserve
         # normal Python interrupt / asyncio cancellation semantics.
-        logger.exception("RubricMiddleware grader failed")
+        logger.error("RubricMiddleware grader failed", exc_info=exc)
         evaluation: RubricEvaluation = {
             "grading_run_id": grading_run_id,
             "iteration": iteration,

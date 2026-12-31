@@ -67,13 +67,10 @@ def _prefix_for(route_prefix: str) -> str:
 
 def _remap_grep_path(m: GrepMatch, route_prefix: str) -> GrepMatch:
     """Create a new GrepMatch with the route prefix prepended to the path."""
-    return cast(
-        "GrepMatch",
-        {
-            **m,
-            "path": f"{_prefix_for(route_prefix)}{m['path']}",
-        },
-    )
+    return {
+        **m,
+        "path": f"{_prefix_for(route_prefix)}{m['path']}",
+    }
 
 
 def _strip_route_from_pattern(pattern: str, route_prefix: str) -> str:
@@ -100,13 +97,10 @@ def _strip_route_from_pattern(pattern: str, route_prefix: str) -> str:
 
 def _remap_file_info_path(fi: FileInfo, route_prefix: str) -> FileInfo:
     """Create a new FileInfo with the route prefix prepended to the path."""
-    return cast(
-        "FileInfo",
-        {
-            **fi,
-            "path": f"{_prefix_for(route_prefix)}{fi['path']}",
-        },
-    )
+    return {
+        **fi,
+        "path": f"{_prefix_for(route_prefix)}{fi['path']}",
+    }
 
 
 _MISS_LISTING_LIMIT = 5

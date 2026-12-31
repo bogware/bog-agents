@@ -148,8 +148,9 @@ class LangSmithMiddleware(AgentMiddleware[_State, ContextT, ResponseT]):
         except Exception:
             logger.warning("Failed to configure OTEL export to LangSmith", exc_info=True)
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[BaseTool]:
+    def tools(self) -> list[BaseTool]:  # ty: ignore[incompatible-property-override]
         """Expose LangSmith tools to the agent."""
         return self._tools
 

@@ -222,8 +222,9 @@ class ThinkingMiddleware(AgentMiddleware[ThinkingState, ContextT, ResponseT]):
         """Return the current token budget."""
         return self._config.budget_tokens
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[BaseTool]:
+    def tools(self) -> list[BaseTool]:  # ty: ignore[incompatible-property-override]
         """No tools exposed — thinking is controlled via middleware config."""
         return self._tools
 

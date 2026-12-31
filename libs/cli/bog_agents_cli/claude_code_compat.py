@@ -104,7 +104,7 @@ class ClaudeSkill:
 
     @property
     def compatible_tools(self) -> list[str]:
-        """Return list of compatible tools from frontmatter."""
+        """List of compatible tools from frontmatter."""
         tools = self.frontmatter.get("tools", [])
         return tools if isinstance(tools, list) else []
 

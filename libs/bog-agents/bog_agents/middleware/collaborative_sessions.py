@@ -108,7 +108,7 @@ class CollaborativeSessionsMiddleware(AgentMiddleware[CollaborativeSessionsState
 
     def __init__(self) -> None:
         self.store = CollabStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build the collaborative session tools."""

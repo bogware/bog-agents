@@ -278,7 +278,7 @@ class RBACMiddleware(AgentMiddleware[RBACState, ContextT, ResponseT]):
                 "RBAC pinned to undefined role '%s'; denying all tools (deny-by-default).",
                 active_role,
             )
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build RBAC tools.

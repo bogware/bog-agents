@@ -765,8 +765,9 @@ class HybridSearchMiddleware(AgentMiddleware[HybridSearchState, ContextT, Respon
         self._max_results = max_results
         self._tools = self._build_tools()
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[BaseTool]:
+    def tools(self) -> list[BaseTool]:  # ty: ignore[incompatible-property-override]
         """Expose the search_codebase tool."""
         return self._tools
 

@@ -239,7 +239,7 @@ def format_tool_display(tool_name: str, tool_args: dict) -> str:
     elif tool_name == "compact_conversation":
         return f"{prefix} {tool_name}()"
 
-    elif tool_name == "write_todos":
+    elif tool_name == "write_todos":  # noqa: SIM102  # merging the two would send a non-list on to the branches below
         if "todos" in tool_args and isinstance(tool_args["todos"], list):
             count = len(tool_args["todos"])
             return f"{prefix} {tool_name}({count} items)"

@@ -312,7 +312,7 @@ def _detect_parallel_write_conflicts(message: AIMessage) -> tuple[list[dict[str,
         # Only reject when this call overlaps a path already claimed this turn.
         conflicting = targets & seen_paths
         if conflicting:
-            conflict_path = sorted(conflicting)[0]
+            conflict_path = min(conflicting)
             conflicts.append(
                 ToolMessage(
                     content=_PARALLEL_WRITE_CONFLICT_MSG.format(file_path=conflict_path),
@@ -1120,7 +1120,7 @@ class FilesystemMiddleware(AgentMiddleware[FilesystemState, ContextT, ResponseT]
             Resolved backend instance.
         """
         if callable(self.backend):
-            return self.backend(runtime)  # ty: ignore[call-top-callable]
+            return self.backend(runtime)  # ty: ignore[call-to-function-with-unknown-signature]
         return self.backend
 
     def _resolve_artifacts_root(self, resolved_backend: BackendProtocol | None) -> str:

@@ -349,7 +349,7 @@ class MemoryMiddleware(AgentMiddleware[MemoryState, ContextT, ResponseT]):
                 config=config,
                 tool_call_id=None,
             )
-            return self._backend(tool_runtime)  # ty: ignore[call-top-callable]
+            return self._backend(tool_runtime)  # ty: ignore[call-to-function-with-unknown-signature]
         return self._backend
 
     def _decode_and_bound(self, path: str, raw: bytes) -> str:

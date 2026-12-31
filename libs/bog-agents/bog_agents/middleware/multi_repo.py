@@ -416,8 +416,9 @@ class MultiRepoMiddleware(AgentMiddleware[MultiRepoState, ContextT, ResponseT]):
             self._load_repos()
         return self._repos
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[BaseTool]:
+    def tools(self) -> list[BaseTool]:  # ty: ignore[incompatible-property-override]
         """Return the tools provided by this middleware.
 
         Returns:

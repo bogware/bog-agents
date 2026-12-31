@@ -1054,7 +1054,7 @@ class Settings:
 
     @property
     def user_agents_dir(self) -> Path:
-        """Get the base user-level .bog-agents directory.
+        """The base user-level .bog-agents directory.
 
         Returns:
             Path to `~/.bog-agents` (or the `BOG_AGENTS_HOME` override).
@@ -1219,7 +1219,7 @@ class Settings:
 
     @property
     def generic_agents_dir(self) -> Path:
-        """Get the base tool-agnostic `.agents` directory (`~/.agents`).
+        """The base tool-agnostic `.agents` directory (`~/.agents`).
 
         This is distinct from `user_agents_dir` (`~/.bog-agents`) which holds
         bog-agents-specific configuration.
@@ -2358,7 +2358,7 @@ def _patch_bedrock_for_async(model: BaseChatModel) -> None:
     """
     try:
         from blockbuster.blockbuster import (
-            blockbuster_skip,  # type: ignore[import-untyped]
+            blockbuster_skip,  # ty: ignore[missing-module-member]
         )
     except ImportError:
         # blockbuster not installed — nothing to patch

@@ -258,7 +258,7 @@ class ApprovalGatesMiddleware(AgentMiddleware[ApprovalGatesState, ContextT, Resp
 
     def __init__(self) -> None:
         self.store = ApprovalStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build approval gate tools."""

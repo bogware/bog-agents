@@ -292,7 +292,7 @@ def _format_ts(ts: float | None) -> str:
     Returns:
         A formatted date-time string like "2026-04-18 09:00" or "never".
     """
-    import datetime
+    import datetime  # noqa: ICN001
 
     if not ts:
         return "never"

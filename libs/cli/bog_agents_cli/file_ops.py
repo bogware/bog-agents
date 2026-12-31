@@ -403,7 +403,7 @@ class FileOpTracker:
                 )
                 record.metrics.lines_added = additions
                 record.metrics.lines_removed = deletions
-            elif record.tool_name == "write_file" and not (record.before_content or ""):
+            elif record.tool_name == "write_file" and not record.before_content:
                 record.metrics.lines_added = record.metrics.lines_written
             record.metrics.bytes_written = len(record.after_content.encode("utf-8"))
             if (

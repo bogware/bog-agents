@@ -395,8 +395,9 @@ class RulesMiddleware(AgentMiddleware[RulesState, ContextT, ResponseT]):
             self._rules = load_rules(self._working_dir)
             self._last_loaded = now
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[BaseTool]:
+    def tools(self) -> list[BaseTool]:  # ty: ignore[incompatible-property-override]
         """Expose rule management tools to the agent."""
         return self._tools
 

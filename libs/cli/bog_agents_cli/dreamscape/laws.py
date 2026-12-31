@@ -341,8 +341,9 @@ class LawsMiddleware(AgentMiddleware):
         self._violation_recorder = violation_recorder
         self._tools: list[Any] = []
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[Any]:
+    def tools(self) -> list[Any]:  # ty: ignore[incompatible-property-override]
         return self._tools
 
     @property

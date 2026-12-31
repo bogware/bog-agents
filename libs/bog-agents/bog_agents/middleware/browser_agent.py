@@ -147,16 +147,20 @@ def _is_url_safe(url: str, *, allow_private_ips: bool = False) -> tuple[bool, st
             if addr.is_loopback:
                 return (
                     False,
-                    f"refusing loopback address {addr} for {url!r}. "
-                    "Pass ``allow_private_ips=True`` on BrowserAgentMiddleware "
-                    "if you intend to talk to a local server.",
+                    (
+                        f"refusing loopback address {addr} for {url!r}. "
+                        "Pass ``allow_private_ips=True`` on BrowserAgentMiddleware "
+                        "if you intend to talk to a local server."
+                    ),
                 )
             if addr.is_private:
                 return (
                     False,
-                    f"refusing private address {addr} for {url!r}. "
-                    "Pass ``allow_private_ips=True`` on BrowserAgentMiddleware "
-                    "if you intend to talk to an internal service.",
+                    (
+                        f"refusing private address {addr} for {url!r}. "
+                        "Pass ``allow_private_ips=True`` on BrowserAgentMiddleware "
+                        "if you intend to talk to an internal service."
+                    ),
                 )
             if addr.is_reserved:
                 return (False, f"refusing reserved address {addr}")

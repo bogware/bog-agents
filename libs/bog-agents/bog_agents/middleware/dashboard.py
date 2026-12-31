@@ -234,7 +234,7 @@ class DashboardMiddleware(AgentMiddleware[DashboardState, ContextT, ResponseT]):
 
     def __init__(self) -> None:
         self.store = DashboardStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build dashboard tools."""

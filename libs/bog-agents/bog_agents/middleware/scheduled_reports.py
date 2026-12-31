@@ -232,7 +232,7 @@ class ScheduledReportsMiddleware(AgentMiddleware[ScheduledReportsState, ContextT
 
     def __init__(self) -> None:
         self.store = ScheduledReportStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build scheduled reports tools."""

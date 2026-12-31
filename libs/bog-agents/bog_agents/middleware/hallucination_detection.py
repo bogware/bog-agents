@@ -306,7 +306,7 @@ class HallucinationDetectionMiddleware(AgentMiddleware[HallucinationDetectionSta
 
     def __init__(self) -> None:
         self.db = FactDatabase()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build hallucination detection tools."""

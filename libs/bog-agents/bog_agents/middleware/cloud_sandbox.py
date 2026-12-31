@@ -70,7 +70,7 @@ class CloudSandboxMiddleware(AgentMiddleware[CloudSandboxState, ContextT, Respon
 
     def __init__(self) -> None:
         self.store = SandboxStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         mw = self

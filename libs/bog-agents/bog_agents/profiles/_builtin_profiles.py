@@ -259,7 +259,7 @@ def _load_group_entry_points(group: str) -> list[EntryPoint]:
     """
     try:
         return list(entry_points(group=group))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         msg = f"Failed to enumerate {group} entry points; no third-party plugins in this group will load: {type(exc).__name__}: {exc}"
         logger.warning(msg, exc_info=True)
         warnings.warn(msg, stacklevel=2)

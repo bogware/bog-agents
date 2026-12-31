@@ -179,7 +179,7 @@ class LangSmithSandbox(BaseSandbox):
         Returns:
             `WriteResult` with the written path, or an error message.
         """
-        return await anyio.to_thread.run_sync(self.write, file_path, content)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.write, file_path, content)  # ty: ignore[missing-attribute]
 
     # -- read -----------------------------------------------------------------
 
@@ -278,7 +278,7 @@ class LangSmithSandbox(BaseSandbox):
         Returns:
             `ReadResult` with `file_data` on success, or `error` on failure.
         """
-        return await anyio.to_thread.run_sync(self.read_file, file_path, offset, limit)  # ty: ignore[unresolved-attribute]
+        return await anyio.to_thread.run_sync(self.read_file, file_path, offset, limit)  # ty: ignore[missing-attribute]
 
     # -- bulk transfer --------------------------------------------------------
 

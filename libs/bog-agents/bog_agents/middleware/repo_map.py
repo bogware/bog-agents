@@ -628,8 +628,9 @@ class RepoMapMiddleware(AgentMiddleware[RepoMapState, ContextT, ResponseT]):
         self._repo_map: str | None = None
         self._tools = self._build_tools()
 
+    # Computed on each access; nothing assigns `tools` on a middleware.
     @property
-    def tools(self) -> list[BaseTool]:
+    def tools(self) -> list[BaseTool]:  # ty: ignore[incompatible-property-override]
         return self._tools
 
     def _get_repo_map(self, *, force: bool = False) -> str:

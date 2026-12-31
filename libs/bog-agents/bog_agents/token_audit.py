@@ -34,7 +34,7 @@ from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import Field
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
 # --------------------------------------------------------------------------- tokens
 
@@ -170,7 +170,7 @@ def notify_assembly(middleware: Sequence[Any], tools: Sequence[Any] | None, syst
 
 
 @contextlib.contextmanager
-def capture_assembly(hook: Callable[[AgentAssembly], None]) -> Iterator[None]:
+def capture_assembly(hook: Callable[[AgentAssembly], None]) -> Generator[None, None, None]:
     """Run `hook` for every `create_agent` assembled inside the block (same thread / task)."""
     token = _ASSEMBLY_HOOK.set(hook)
     try:
@@ -362,8 +362,10 @@ class TokenAudit:
         injected = max(0, self.message_tokens - self.probe_tokens)
         lines = [
             f"Harness overhead: {self.per_turn_overhead:,} tokens per turn ({self.tokenizer})",
-            f"  system prompt {self.system_prompt_tokens:,} | tool schemas {self.tool_schema_tokens:,} ({len(self.tools)} tools)"
-            f" | injected messages {injected:,}",
+            (
+                f"  system prompt {self.system_prompt_tokens:,} | tool schemas {self.tool_schema_tokens:,} ({len(self.tools)} tools)"
+                f" | injected messages {injected:,}"
+            ),
             "",
             "Middleware (net change to the model request, outermost first):",
             f"  {'middleware':34s} {'prompt':>8s} {'tools':>8s} {'msgs':>8s}",

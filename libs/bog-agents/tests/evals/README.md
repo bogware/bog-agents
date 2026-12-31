@@ -78,11 +78,7 @@ def test_example(model: BaseChatModel) -> None:
         agent,
         model=model,
         query="What is 2 + 2?",
-        scorer=(
-            TrajectoryScorer()
-            .expect(agent_steps=1)
-            .success(final_text_contains("4"))
-        ),
+        scorer=(TrajectoryScorer().expect(agent_steps=1).success(final_text_contains("4"))),
     )
 ```
 

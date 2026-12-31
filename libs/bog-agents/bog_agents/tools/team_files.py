@@ -173,7 +173,7 @@ def team_file_tools(
             return
         try:
             audit("team_file", data)
-        except Exception:  # noqa: BLE001 - an audit sink must never break a send
+        except Exception:
             logger.debug("team_file audit sink failed", exc_info=True)
 
     def _post(recipient: str, note: str, attachment: Attachment) -> str:

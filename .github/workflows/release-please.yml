@@ -79,7 +79,13 @@ jobs:
         with:
           ref: ${{ fromJson(needs.release-please.outputs.pr).headBranchName }}
           token: ${{ secrets.BOG_PAT }}
+      # The same uv as `.github/actions/uv_setup` pins. Unpinned, this job wrote
+      # the lock files with the newest uv while every other job and `make lock`
+      # used the pinned one, so each release rewrote all six files in a format
+      # the next local `uv lock` rewrote back.
       - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.6"
       - name: Update lockfiles
         # All six uv packages — leaving one out lets its lockfile drift and
         # regenerate stale at every release (root cause of v5 SAT-1).

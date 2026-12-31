@@ -723,7 +723,7 @@ class _BogAgentsSummarizationMiddleware(AgentMiddleware):
                 config=config,
                 tool_call_id=None,
             )
-            return self._backend(tool_runtime)  # ty: ignore[call-top-callable]
+            return self._backend(tool_runtime)  # ty: ignore[call-to-function-with-unknown-signature]
         return self._backend
 
     def _get_thread_id(self) -> str:
@@ -1896,7 +1896,7 @@ class SummarizationToolMiddleware(AgentMiddleware):
                 summarization engine this tool will delegate to.
         """
         self._summarization = summarization
-        self.tools: list[BaseTool] = [self._create_compact_tool()]
+        self.tools = [self._create_compact_tool()]
 
     def _resolve_backend(self, runtime: ToolRuntime) -> BackendProtocol:
         """Resolve backend from instance or factory using a `ToolRuntime`.
@@ -1909,7 +1909,7 @@ class SummarizationToolMiddleware(AgentMiddleware):
         """
         backend = self._summarization._backend
         if callable(backend):
-            return backend(runtime)  # ty: ignore[call-top-callable]
+            return backend(runtime)  # ty: ignore[call-to-function-with-unknown-signature]
         return backend
 
     def _create_compact_tool(self) -> BaseTool:

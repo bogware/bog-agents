@@ -79,9 +79,7 @@ agent = create_agent(
     system_prompt="You are a careful, concise software engineer.",
 )
 
-result = await agent.ainvoke({
-    "messages": [{"role": "user", "content": "List Python files in this repo."}]
-})
+result = await agent.ainvoke({"messages": [{"role": "user", "content": "List Python files in this repo."}]})
 
 print(result["messages"][-1].content)
 ```
@@ -99,9 +97,9 @@ from bog_agents.middleware import GitToolsMiddleware, MemoryMiddleware, SkillsMi
 agent = create_agent(
     model="anthropic:claude-sonnet-4-6",
     config=FeatureConfig(
-        enable_action_log=True,     # hash-chained, signable audit trail
+        enable_action_log=True,  # hash-chained, signable audit trail
         enable_cost_tracking=True,
-        budget_usd=5.0,             # pauses at the cap instead of crashing
+        budget_usd=5.0,  # pauses at the cap instead of crashing
     ),
     middleware=[
         GitToolsMiddleware(),
@@ -141,7 +139,7 @@ report = await run_team(ledger, ["worker-1", "worker-2"], teammate_runner=runner
 
 # Proof-of-work: the diff, the verify-command output, and the rubric verdict.
 bundle = EvidenceBundle(**collect_git_evidence("."))
-print(render_evidence_markdown(bundle))   # merge_ready gates on checks + rubric
+print(render_evidence_markdown(bundle))  # merge_ready gates on checks + rubric
 ```
 
 ### The findings ledger
@@ -152,8 +150,8 @@ from bog_agents.findings_store import FindingsStore, parse_findings_text
 store = FindingsStore(".bog-agents/findings.db")
 store.record(parse_findings_text(scan_output, source="nightly", run_id="r42"), run_id="r42")
 
-store.gate(max_severity="high")     # → GateResult; .passed is your CI yes/no
-store.to_sarif()                    # SARIF 2.1.0 for code-scanning uploads
+store.gate(max_severity="high")  # → GateResult; .passed is your CI yes/no
+store.to_sarif()  # SARIF 2.1.0 for code-scanning uploads
 ```
 
 Rows are keyed by a **stable fingerprint** (rule + path + normalised message —
@@ -178,7 +176,7 @@ from bog_agents.action_log import ActionLog
 
 log = ActionLog(".bog-agents/actions.log", run_id="r42")
 log.append("tool_call", name="execute", args={"command": "pytest"})
-log.verify()                        # the hash chain is intact
+log.verify()  # the hash chain is intact
 ```
 
 `bog_agents.otel_export` emits GenAI-semconv spans over a dependency-free
@@ -300,8 +298,8 @@ Pass `model="provider:model-id"` and `create_agent` does the rest.
 ## Async first, sync if you want it
 
 ```python
-result = await agent.ainvoke({"messages": [...]})   # recommended
-result = agent.invoke({"messages": [...]})           # works fine too
+result = await agent.ainvoke({"messages": [...]})  # recommended
+result = agent.invoke({"messages": [...]})  # works fine too
 ```
 
 Streaming is supported via the standard LangGraph stream APIs.

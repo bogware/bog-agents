@@ -298,7 +298,7 @@ class EnhancedSkillsMiddleware(AgentMiddleware[EnhancedSkillsState, ContextT, Re
         self.sources = sources
         self._cache_dir = Path(cache_dir) if cache_dir else Path(tempfile.gettempdir()) / "bog-agents-skills-cache"
         self._cache_dir.mkdir(parents=True, exist_ok=True)
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _get_backend(self, state: EnhancedSkillsState, runtime: Runtime, config: RunnableConfig) -> BackendProtocol:
         """Resolve backend.
@@ -320,7 +320,7 @@ class EnhancedSkillsMiddleware(AgentMiddleware[EnhancedSkillsState, ContextT, Re
                 config=config,
                 tool_call_id=None,
             )
-            return self._backend(tool_runtime)  # ty: ignore[call-top-callable]
+            return self._backend(tool_runtime)  # ty: ignore[call-to-function-with-unknown-signature]
         return self._backend
 
     def _load_all_skills(self, backend: BackendProtocol) -> list[SkillMetadata]:

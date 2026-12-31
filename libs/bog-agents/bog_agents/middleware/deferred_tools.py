@@ -296,7 +296,8 @@ class DeferredToolsMiddleware(AgentMiddleware[Any, Any, Any]):
             return f"Error: no tool named {name!r}.{hint} Available tools: {available}."
         self._activated.add(name)
         try:
-            schema = tool.tool_call_schema.model_json_schema()
+            # A pydantic v1 model or a plain dict has no such method: handled just below.
+            schema = tool.tool_call_schema.model_json_schema()  # ty: ignore[missing-union-attribute]
         except AttributeError:
             schema = {}
         rendered = json.dumps(schema, indent=2, default=str)

@@ -464,7 +464,8 @@ class GoalToolsMiddleware(AgentMiddleware[GoalState, ContextT, ResponseT]):
         Returns:
             Model request with the goal context appended to the system message.
         """
-        state: dict[str, Any] = dict(request.state) if request.state else {}
+        # Typed as always present, but a request built by hand can carry `None`.
+        state: dict[str, Any] = dict(request.state) if request.state else {}  # ty: ignore[redundant-condition]
         context = _render_goal_context(state)
         new_system_message = append_to_system_message(request.system_message, context)
         return request.override(system_message=new_system_message)

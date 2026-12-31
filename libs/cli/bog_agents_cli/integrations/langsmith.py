@@ -22,7 +22,11 @@ from bog_agents_cli.integrations.sandbox_provider import SandboxProvider
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
-    from langsmith.sandbox import Sandbox, SandboxClient, SandboxTemplate
+    from langsmith.sandbox import (
+        Sandbox,
+        SandboxClient,
+        SandboxTemplate,  # ty: ignore[missing-module-member]
+    )
 
 
 # Default template configuration

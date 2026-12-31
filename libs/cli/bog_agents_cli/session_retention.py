@@ -24,12 +24,13 @@ import contextlib
 import logging
 import sqlite3
 import time
+from collections.abc import Generator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -389,7 +390,7 @@ def _file_bytes(db_path: Path) -> int:
 
 
 @contextlib.contextmanager
-def _connect(db_path: Path) -> Iterator[sqlite3.Connection]:
+def _connect(db_path: Path) -> Generator[sqlite3.Connection, None, None]:
     conn = sqlite3.connect(str(db_path), timeout=_BUSY_TIMEOUT_MS / 1000)
     try:
         conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")

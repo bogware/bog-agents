@@ -210,7 +210,7 @@ class NLQueryMiddleware(AgentMiddleware[NLQueryState, ContextT, ResponseT]):
 
     def __init__(self) -> None:
         self.store = DataStore()
-        self.tools: list[BaseTool] = self._build_tools()
+        self.tools = self._build_tools()
 
     def _build_tools(self) -> list[BaseTool]:
         """Build NL query tools."""

@@ -6,14 +6,13 @@ import asyncio
 import json
 import logging
 import sqlite3
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict, cast
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
-
     import aiosqlite
     from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
     from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
@@ -64,7 +63,7 @@ def _patch_aiosqlite() -> None:
 
 
 @asynccontextmanager
-async def _connect() -> AsyncIterator[aiosqlite.Connection]:
+async def _connect() -> AsyncGenerator[aiosqlite.Connection, None]:
     """Import aiosqlite, apply the compatibility patch, and connect.
 
     Centralizes the deferred import + patch + connect sequence used by every
@@ -1484,7 +1483,7 @@ async def delete_thread(thread_id: str) -> bool:
 
 
 @asynccontextmanager
-async def get_checkpointer() -> AsyncIterator[AsyncSqliteSaver]:
+async def get_checkpointer() -> AsyncGenerator[AsyncSqliteSaver, None]:
     """Get AsyncSqliteSaver for the global database.
 
     Yields:

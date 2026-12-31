@@ -470,7 +470,7 @@ def memory_search_tool_bundle(
             else:
                 for cid, text in pending:
                     vectors[cid] = list(embedder(text))
-        except Exception:  # noqa: BLE001 - embedding is best-effort; keyword search still works
+        except Exception:
             logger.debug("memory_search: embedding failed; continuing keyword-only", exc_info=True)
         if vectors:
             index.set_embeddings(vectors)

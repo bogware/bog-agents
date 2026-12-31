@@ -21,13 +21,12 @@ The TUI keeps the server: detach / attach and the session queue depend on it.
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
-
     from langchain_core.language_models import BaseChatModel
 
 logger = logging.getLogger(__name__)
@@ -70,7 +69,7 @@ async def local_session(
     no_mcp: bool = False,
     trust_project_mcp: bool | None = None,
     interactive: bool = False,
-) -> AsyncIterator[tuple[Any, None]]:
+) -> AsyncGenerator[tuple[Any, None], None]:
     """Build the CLI agent in this process and keep its resources open for one run.
 
     Args:
