@@ -67,7 +67,6 @@ from typing import Any
 # rename / consolidate downstream without losing public API stability.
 _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "AdaptiveContextMiddleware": ("adaptive_context", "AdaptiveContextMiddleware"),
-    "AgentReplayMiddleware": ("agent_replay", "AgentReplayMiddleware"),
     "AirGappedMiddleware": ("air_gapped", "AirGappedMiddleware"),
     "ApprovalGatesMiddleware": ("approval_gates", "ApprovalGatesMiddleware"),
     "ArchitectMiddleware": ("architect", "ArchitectMiddleware"),
@@ -76,7 +75,6 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "AuditTrailMiddleware": ("audit_trail", "AuditTrailMiddleware"),
     "AutoQualityMiddleware": ("auto_quality", "AutoQualityMiddleware"),
     "AutomationsMiddleware": ("automations", "AutomationsMiddleware"),
-    "BackgroundJobsMiddleware": ("background_jobs", "BackgroundJobsMiddleware"),
     "BrowserAgentFAMiddleware": ("browser_agent_fa", "BrowserAgentFAMiddleware"),
     "BrowserAgentMiddleware": ("browser_agent", "BrowserAgentMiddleware"),
     "CacheBustDetectorMiddleware": ("cache_diagnostics", "CacheBustDetectorMiddleware"),
@@ -120,13 +118,11 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "GraderVerdict": ("rubric", "GraderVerdict"),
     "HallucinationDetectionMiddleware": ("hallucination_detection", "HallucinationDetectionMiddleware"),
     "HookEvent": ("lifecycle_hooks", "HookEvent"),
-    "HotReloadSkillsMiddleware": ("hot_reload_skills", "HotReloadSkillsMiddleware"),
     "HttpHooksMiddleware": ("http_hooks", "HttpHooksMiddleware"),
     "HybridSearchMiddleware": ("hybrid_search", "HybridSearchMiddleware"),
     "ImageInputMiddleware": ("image_input", "ImageInputMiddleware"),
     "ImagePdfInputMiddleware": ("image_pdf_input", "ImagePdfInputMiddleware"),
     "IntelligentCompactionMiddleware": ("intelligent_compaction", "IntelligentCompactionMiddleware"),
-    "JobRecord": ("background_jobs", "JobRecord"),
     "KnowledgeGraphMiddleware": ("knowledge_graph", "KnowledgeGraphMiddleware"),
     "LangSmithMiddleware": ("langsmith_integration", "LangSmithMiddleware"),
     "LifecycleHooksMiddleware": ("lifecycle_hooks", "LifecycleHooksMiddleware"),
@@ -134,13 +130,11 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "MISSING_VIDEO_HINT": ("video_reader", "MISSING_VIDEO_HINT"),
     "MemoryMiddleware": ("memory", "MemoryMiddleware"),
     "MessagingIntegrationMiddleware": ("messaging_integration", "MessagingIntegrationMiddleware"),
-    "ModelCascadeMiddleware": ("model_cascade", "ModelCascadeMiddleware"),
     "ModelPortfolioMiddleware": ("model_portfolio", "ModelPortfolioMiddleware"),
     "MultiModelMiddleware": ("multi_model", "MultiModelMiddleware"),
     "MultiRepoMiddleware": ("multi_repo", "MultiRepoMiddleware"),
     "NLQueryMiddleware": ("nl_query", "NLQueryMiddleware"),
     "NotificationsMiddleware": ("notifications", "NotificationsMiddleware"),
-    "OfflineModeMiddleware": ("offline_mode", "OfflineModeMiddleware"),
     "OpenSearchRAGMiddleware": ("opensearch_rag", "OpenSearchRAGMiddleware"),
     "OutputTruncationMiddleware": ("output_truncation", "OutputTruncationMiddleware"),
     "PRManagementMiddleware": ("pr_management", "PRManagementMiddleware"),
@@ -173,12 +167,9 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "SafeToolsConfig": ("safe_tools", "SafeToolsConfig"),
     "SavedPromptsMiddleware": ("saved_prompts", "SavedPromptsMiddleware"),
     "ScheduledReportsMiddleware": ("scheduled_reports", "ScheduledReportsMiddleware"),
-    "ScheduledRunsMiddleware": ("scheduled_runs", "ScheduledRunsMiddleware"),
     "SecurityAuditMiddleware": ("security_audit", "SecurityAuditMiddleware"),
-    "SelfImprovingMiddleware": ("self_improving", "SelfImprovingMiddleware"),
     "SkillSource": ("skills", "SkillSource"),
     "SkillsMiddleware": ("skills", "SkillsMiddleware"),
-    "SmartApprovalsMiddleware": ("smart_approvals", "SmartApprovalsMiddleware"),
     "SmartContextMiddleware": ("smart_context", "SmartContextMiddleware"),
     "StreetSweeperMiddleware": ("street_sweeper", "StreetSweeperMiddleware"),
     "SubAgent": ("subagents", "SubAgent"),
@@ -198,12 +189,8 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "create_summarization_tool_middleware": ("summarization", "create_summarization_tool_middleware"),
     "detect_project": ("auto_quality", "detect_project"),
     "is_tool_safe": ("safe_tools", "is_tool_safe"),
-    "load_all_jobs": ("background_jobs", "load_all_jobs"),
-    "load_job": ("background_jobs", "load_job"),
     "load_workspace": ("multi_repo", "load_workspace"),
-    "make_job_id": ("background_jobs", "make_job_id"),
     "parse_tool_calls_from_text": ("tool_call_parser", "parse_tool_calls_from_text"),
-    "save_job": ("background_jobs", "save_job"),
     "extract_video_frames": ("video_reader", "extract_video_frames"),
     "video_dependencies_available": ("video_reader", "video_dependencies_available"),
 }
@@ -219,8 +206,9 @@ def __getattr__(name: str) -> Any:
     """
     target = _LAZY_IMPORTS.get(name)
     if target is None:
-        msg = f"module 'bog_agents.middleware' has no attribute {name!r}"
-        raise AttributeError(msg)
+        from bog_agents._removed import missing_attribute_message
+
+        raise AttributeError(missing_attribute_message("bog_agents.middleware", name))
     module_suffix, attr_name = target
     module = importlib.import_module(f"bog_agents.middleware.{module_suffix}")
     value = getattr(module, attr_name)

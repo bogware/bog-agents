@@ -13,17 +13,14 @@ from bog_agents._version import __version__
 
 if TYPE_CHECKING:
     # Static-analysis view of the lazily-resolved core exports. Runtime access
-    # goes through `__getattr__`; keep this block in sync with the first five
+    # goes through `__getattr__`; keep this block in sync with the first three
     # `_LAZY_IMPORTS` entries.
-    from bog_agents.builder import AgentBuilder as AgentBuilder, AgentConfig as AgentConfig
     from bog_agents.feature_config import FeatureConfig as FeatureConfig
     from bog_agents.graph import DeepAgentState as DeepAgentState, create_agent as create_agent
 
 # Lazy-loaded symbols: maps exported name → (module_path, attribute_name)
 _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     # Core exports (v6 SDK-6: previously eager, pulling in langgraph on import).
-    "AgentBuilder": ("bog_agents.builder", "AgentBuilder"),
-    "AgentConfig": ("bog_agents.builder", "AgentConfig"),
     "FeatureConfig": ("bog_agents.feature_config", "FeatureConfig"),
     "DeepAgentState": ("bog_agents.graph", "DeepAgentState"),
     "create_agent": ("bog_agents.graph", "create_agent"),
@@ -80,7 +77,6 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "ProviderProfile": ("bog_agents.profiles.provider.provider_profiles", "ProviderProfile"),
     "register_provider_profile": ("bog_agents.profiles.provider.provider_profiles", "register_provider_profile"),
     "AdaptiveContextMiddleware": ("bog_agents.middleware.adaptive_context", "AdaptiveContextMiddleware"),
-    "AgentReplayMiddleware": ("bog_agents.middleware.agent_replay", "AgentReplayMiddleware"),
     "AirGappedMiddleware": ("bog_agents.middleware.air_gapped", "AirGappedMiddleware"),
     "AsyncSubAgent": ("bog_agents.middleware.async_subagents", "AsyncSubAgent"),
     "AsyncSubAgentMiddleware": ("bog_agents.middleware.async_subagents", "AsyncSubAgentMiddleware"),
@@ -115,7 +111,6 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "FilesystemMiddleware": ("bog_agents.middleware.filesystem", "FilesystemMiddleware"),
     "GitToolsMiddleware": ("bog_agents.middleware.git_tools", "GitToolsMiddleware"),
     "HallucinationDetectionMiddleware": ("bog_agents.middleware.hallucination_detection", "HallucinationDetectionMiddleware"),
-    "HotReloadSkillsMiddleware": ("bog_agents.middleware.hot_reload_skills", "HotReloadSkillsMiddleware"),
     "HttpHooksMiddleware": ("bog_agents.middleware.http_hooks", "HttpHooksMiddleware"),
     "ImageInputMiddleware": ("bog_agents.middleware.image_input", "ImageInputMiddleware"),
     "ImagePdfInputMiddleware": ("bog_agents.middleware.image_pdf_input", "ImagePdfInputMiddleware"),
@@ -123,12 +118,10 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "LifecycleHooksMiddleware": ("bog_agents.middleware.lifecycle_hooks", "LifecycleHooksMiddleware"),
     "MemoryMiddleware": ("bog_agents.middleware.memory", "MemoryMiddleware"),
     "MessagingIntegrationMiddleware": ("bog_agents.middleware.messaging_integration", "MessagingIntegrationMiddleware"),
-    "ModelCascadeMiddleware": ("bog_agents.middleware.model_cascade", "ModelCascadeMiddleware"),
     "ModelPortfolioMiddleware": ("bog_agents.middleware.model_portfolio", "ModelPortfolioMiddleware"),
     "MultiModelMiddleware": ("bog_agents.middleware.multi_model", "MultiModelMiddleware"),
     "NLQueryMiddleware": ("bog_agents.middleware.nl_query", "NLQueryMiddleware"),
     "NotificationsMiddleware": ("bog_agents.middleware.notifications", "NotificationsMiddleware"),
-    "OfflineModeMiddleware": ("bog_agents.middleware.offline_mode", "OfflineModeMiddleware"),
     "OpenSearchRAGMiddleware": ("bog_agents.middleware.opensearch_rag", "OpenSearchRAGMiddleware"),
     "PRManagementMiddleware": ("bog_agents.middleware.pr_management", "PRManagementMiddleware"),
     "ParallelAgentsMiddleware": ("bog_agents.middleware.parallel_agents", "ParallelAgentsMiddleware"),
@@ -140,10 +133,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "SafeToolsConfig": ("bog_agents.middleware.safe_tools", "SafeToolsConfig"),
     "SavedPromptsMiddleware": ("bog_agents.middleware.saved_prompts", "SavedPromptsMiddleware"),
     "ScheduledReportsMiddleware": ("bog_agents.middleware.scheduled_reports", "ScheduledReportsMiddleware"),
-    "ScheduledRunsMiddleware": ("bog_agents.middleware.scheduled_runs", "ScheduledRunsMiddleware"),
     "SecurityAuditMiddleware": ("bog_agents.middleware.security_audit", "SecurityAuditMiddleware"),
-    "SelfImprovingMiddleware": ("bog_agents.middleware.self_improving", "SelfImprovingMiddleware"),
-    "SmartApprovalsMiddleware": ("bog_agents.middleware.smart_approvals", "SmartApprovalsMiddleware"),
     "SmartContextMiddleware": ("bog_agents.middleware.smart_context", "SmartContextMiddleware"),
     "StreetSweeperMiddleware": ("bog_agents.middleware.street_sweeper", "StreetSweeperMiddleware"),
     "SubAgent": ("bog_agents.middleware.subagents", "SubAgent"),
@@ -153,7 +143,6 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "VoiceIOMiddleware": ("bog_agents.middleware.voice_io", "VoiceIOMiddleware"),
     "WorktreeMiddleware": ("bog_agents.middleware.worktree", "WorktreeMiddleware"),
     # --- New features ---
-    "BackgroundJobsMiddleware": ("bog_agents.middleware.background_jobs", "BackgroundJobsMiddleware"),
     "HybridSearchMiddleware": ("bog_agents.middleware.hybrid_search", "HybridSearchMiddleware"),
     "IntelligentCompactionMiddleware": ("bog_agents.middleware.intelligent_compaction", "IntelligentCompactionMiddleware"),
     "LangSmithMiddleware": ("bog_agents.middleware.langsmith_integration", "LangSmithMiddleware"),
@@ -175,8 +164,9 @@ def __getattr__(name: str) -> object:
         # Cache in module namespace so subsequent accesses are fast
         globals()[name] = value
         return value
-    msg = f"module {__name__!r} has no attribute {name!r}"
-    raise AttributeError(msg)
+    from bog_agents._removed import missing_attribute_message
+
+    raise AttributeError(missing_attribute_message(__name__, name))
 
 
 __all__ = [  # noqa: PLE0604
