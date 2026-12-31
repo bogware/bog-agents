@@ -1499,6 +1499,9 @@ MINI_KEEP_TOOLS: tuple[str, ...] = (
     "execute",
     "task",
     "ask_user",
+    # An explicit "remember this" has to work without a tool search: hidden,
+    # local models answered "I'll remember" and saved nothing.
+    "remember",
 )
 """Tools whose schemas stay visible under `--mini`; everything else sits behind `tool_search` / `select` (ROADMAP #54)."""
 

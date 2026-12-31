@@ -17,6 +17,7 @@ next session.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 from langchain_core.tools import BaseTool, tool
@@ -32,6 +33,60 @@ _PROVENANCE = (
 )
 _GLOBAL_MEMORY = Path.home() / ".bog-agents" / "memory.md"
 VALID_SCOPES = ("project", "global")
+
+
+_CREDENTIAL_SHAPES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("a private key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    # `sk-ant-...`, `sk-proj-...`, `sk_live_...`: a key prefix followed by a run that contains a digit.
+    (
+        "an API key",
+        re.compile(r"\b(?:sk|pk|rk)[-_](?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{7,}"),
+    ),
+    (
+        "a GitHub token",
+        re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+    ),
+    ("a Slack token", re.compile(r"\bxox[abeprs]-[A-Za-z0-9-]{10,}")),
+    ("an AWS access key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
+    ("a Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{30,}")),
+    ("a bearer token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{16,}=*")),
+    (
+        "a JSON web token",
+        re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),
+    ),
+)
+"""Token shapes that are credentials wherever they appear."""
+
+_NAMED_SECRET = re.compile(
+    r"(?i)\b(?:pass(?:word|phrase|wd)|secret|token|credential|"
+    r"(?:api|access|deploy|private|signing)[ _-]?key)s?\b"
+    r"[^\n]{0,24}?(?:\bis\b|[:=])\s*[\"'`]?(?P<value>[^\s\"'`]{8,})"
+)
+"""`password is ...` / `token: ...` / `deploy key = ...` followed by a value."""
+
+
+def credential_reason(fact: str) -> str | None:
+    """Say what kind of credential `fact` appears to contain, if any.
+
+    A model asked to "remember my deploy key" will do it, and a project memory
+    file is normally committed. The prompt tells it not to; this is the check
+    that does not depend on the model listening. It errs toward refusing: a
+    false positive costs one rephrased call, a miss puts a secret in git.
+
+    Args:
+        fact: The text the agent wants to record.
+
+    Returns:
+        A short description such as `an API key`, or `None` when nothing looks like a credential.
+    """
+    for what, shape in _CREDENTIAL_SHAPES:
+        if shape.search(fact):
+            return what
+    for match in _NAMED_SECRET.finditer(fact):
+        value = match.group("value")
+        if any(ch.isdigit() for ch in value) and any(ch.isalpha() for ch in value):
+            return "a password, token or key value"
+    return None
 
 
 def _format_entry(fact: str, category: str) -> str:
@@ -102,7 +157,7 @@ def auto_memory_tools(working_dir: str | Path | None = None) -> list[BaseTool]:
         Use this PROACTIVELY whenever you learn something worth keeping: a
         project convention, an architectural decision, a non-obvious gotcha, or
         a fix pattern that took effort to discover. Keep each fact to one clear
-        sentence.
+        sentence. Credentials (keys, tokens, passwords) are refused.
 
         Args:
             fact: The durable fact, as one concise sentence.
@@ -116,6 +171,13 @@ def auto_memory_tools(working_dir: str | Path | None = None) -> list[BaseTool]:
         fact = (fact or "").strip()
         if not fact:
             return "Nothing recorded: the fact was empty."
+        credential = credential_reason(fact)
+        if credential is not None:
+            return (
+                f"Not recorded: this looks like it contains {credential}, and credentials are never saved to memory. "
+                "Tell the user it was not stored and that it belongs in an environment variable or a secrets manager. "
+                "You may record where a credential lives, never its value."
+            )
         scope = scope.strip().lower()
         if scope not in VALID_SCOPES:
             scope = "project"
