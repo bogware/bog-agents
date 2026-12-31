@@ -1990,11 +1990,11 @@ def _run_setup_wizard() -> str:
     )
 
     anthropic_spec = _get_recommended_model_spec("anthropic") or (
-        "anthropic:claude-sonnet-4-6"
+        "anthropic:claude-sonnet-5-6"
     )
     openai_spec = _get_recommended_model_spec("openai") or "openai:gpt-5.4"
     bedrock_spec = _get_recommended_model_spec("bedrock_converse") or (
-        "bedrock_converse:us.anthropic.claude-sonnet-4-6"
+        "bedrock_converse:us.anthropic.claude-sonnet-5-6"
     )
     google_spec = _get_recommended_model_spec("google_genai") or (
         "google_genai:gemini-2.5-pro"

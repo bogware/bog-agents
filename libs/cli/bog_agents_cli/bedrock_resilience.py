@@ -50,6 +50,7 @@ from bog_agents_cli._bedrock import (
     BedrockErrorKind,
     categorize_bedrock_error,
 )
+from bog_agents_cli.provider_catalog import BEDROCK_REGION_PREFIXES
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -78,7 +79,7 @@ _FALLBACKABLE_KINDS: frozenset[BedrockErrorKind] = frozenset(
 # to walk past the premium tiers (Opus/Sonnet/Haiku + premium Nova) and reach
 # the broadly-available Nova Lite/Micro models, since an access-denied probe
 # fails fast (Bedrock returns 4xx immediately, no tokens generated).
-_DEFAULT_MAX_FALLBACK_HOPS = 6
+_DEFAULT_MAX_FALLBACK_HOPS = 8
 
 # Exception type names that signal an AWS/botocore-origin failure. Used to
 # avoid converting an unrelated bug (which should keep its traceback) into a
@@ -146,8 +147,9 @@ _KNOWN_PROVIDERS: frozenset[str] = frozenset(
 )
 
 
-# Cross-region inference-profile prefixes (us./eu./apac./jp./sa./global.).
-_REGION_PREFIXES: tuple[str, ...] = ("us.", "eu.", "apac.", "jp.", "sa.", "global.")
+# Inference-profile prefixes (us./eu./jp./au./in./global./...): one list, kept
+# in the catalog.
+_REGION_PREFIXES: tuple[str, ...] = BEDROCK_REGION_PREFIXES
 
 
 def _bare_model_id(spec: str) -> str:
@@ -195,25 +197,21 @@ def _model_family(core: str) -> str:
 
 
 def _region_prefix(region: str | None) -> str:
-    """Map an AWS region to its Bedrock inference-profile prefix.
+    """Map an AWS region to its Bedrock inference-profile prefix for Claude.
 
-    ``us-east-1`` -> ``us``, ``eu-west-1`` -> ``eu``, ``ap-northeast-1`` ->
-    ``jp``, other ``ap-*`` -> ``apac``, ``sa-*`` -> ``sa``. Unknown / unset
-    falls back to ``us`` (broadest profile coverage). Mirrors the resolver in
-    ``bog_agents._models``.
+    `us-east-1` -> `us`, `eu-west-1` -> `eu`, `ap-northeast-1` -> `jp`,
+    `ap-southeast-2` -> `au`, and `global` where no regional Claude family
+    exists. The rule lives in `bog_agents._models`, which also rewrites bare
+    ids with it; this only falls back to `us` if that import fails.
     """
-    if not region:
+    try:
+        from bog_agents._models import (  # noqa: PLC2701
+            _resolve_bedrock_region_prefix,
+        )
+    except Exception:
+        logger.debug("could not load the SDK's bedrock region rule", exc_info=True)
         return "us"
-    r = region.lower().strip()
-    if r.startswith("ap-northeast-1"):
-        return "jp"
-    if r.startswith("ap"):
-        return "apac"
-    if r.startswith("eu"):
-        return "eu"
-    if r.startswith("sa"):
-        return "sa"
-    return "us"
+    return _resolve_bedrock_region_prefix(region)
 
 
 def _diverse_candidates(region_prefix: str, *, exclude_family: str = "") -> list[str]:
@@ -222,7 +220,8 @@ def _diverse_candidates(region_prefix: str, *, exclude_family: str = "") -> list
     Walks the ``bedrock_converse`` catalog keeping the first id seen for each
     coarse model family, so the result spans Opus/Sonnet/Haiku/Nova/... rather
     than three regions and two versions of the same model. Same-region ids
-    claim each family before any cross-region variant.
+    claim each family before any cross-region variant, and among those a
+    `global.` id comes first.
     """
     try:
         from bog_agents_cli.provider_catalog import get_default_model_candidates
@@ -257,19 +256,64 @@ def _diverse_candidates(region_prefix: str, *, exclude_family: str = "") -> list
         for m in catalog
         if not (region_prefix and _split_region(m)[0] == region_prefix)
     ]
+    # A `global.` profile can be called from any region; another geography's
+    # profile (`us.` from Tokyo) cannot. `sort` is stable, so catalog order holds.
+    out_mids.sort(key=lambda m: _split_region(m)[0] != "global")
     _collect(in_mids, in_region)
     _collect(out_mids, other)
     return in_region + other
 
 
-def diverse_bedrock_candidates(region: str | None) -> list[str]:
-    """Family-deduped Bedrock model ids, preferring the profile region for ``region``.
+def _other_versions(model_id: str) -> list[str]:
+    """Catalog ids for other versions of `model_id`'s family, same geography.
 
-    Used to seed the first-run probe so it samples Opus -> Sonnet -> Haiku ->
-    Nova (one id per family) instead of burning attempts on the same model in
-    multiple regions / versions.
+    Access to Claude on Bedrock is granted model by model: on 2026-12-31 an
+    account could call Sonnet 4.6 while every Sonnet 5 id returned
+    AccessDenied. Another version of the same tier is therefore the closest
+    working substitute, and is tried before a different family.
+
+    Args:
+        model_id: A native Bedrock id, with or without a profile prefix.
+
+    Returns:
+        The other versions in catalog order (newest first); empty when the
+        catalog cannot be loaded or lists none.
     """
-    return _diverse_candidates(_region_prefix(region))
+    region, core = _split_region(model_id)
+    if not core:
+        return []
+    family = _model_family(core)
+    try:
+        from bog_agents_cli.provider_catalog import get_default_model_candidates
+
+        catalog = [
+            str(m).strip() for m in get_default_model_candidates("bedrock_converse")
+        ]
+    except Exception:
+        logger.debug("could not load bedrock catalog candidates", exc_info=True)
+        return []
+    return [
+        mid
+        for mid in catalog
+        if mid != model_id
+        and _split_region(mid)[0] == region
+        and _model_family(_split_region(mid)[1]) == family
+    ]
+
+
+def diverse_bedrock_candidates(region: str | None) -> list[str]:
+    """Bedrock model ids to probe on a first run, in order, for `region`.
+
+    The newest model of the leading family comes first, then that family's
+    other versions in the same geography (see `_other_versions`), then one id
+    per other family. Without the other versions the probe would skip from the
+    newest Sonnet straight to other families and could settle on a weaker
+    model than the account is able to call.
+    """
+    ladder = _diverse_candidates(_region_prefix(region))
+    if not ladder:
+        return []
+    return [ladder[0], *_other_versions(ladder[0]), *ladder[1:]]
 
 
 def is_bedrock_chat_model(model: Any) -> bool:  # noqa: ANN401 — duck-typed chat model
@@ -298,9 +342,20 @@ def _current_model_id(model: Any) -> str:  # noqa: ANN401 — duck-typed chat mo
     try:
         from bog_agents._models import get_model_identifier  # noqa: PLC2701
 
-        return (get_model_identifier(model) or "").strip()
+        found = (get_model_identifier(model) or "").strip()
     except Exception:
-        return ""
+        found = ""
+    if found:
+        return found
+    # `langchain-aws` names the field `model_id` (`model` is only its alias),
+    # which the SDK helper does not read. Without this the ladder never knew
+    # which model had failed: it ignored the region and the model's other
+    # versions, and the switch note said "the configured model".
+    for attr in ("model_id", "model"):
+        value = getattr(model, attr, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
 
 
 def _looks_like_bedrock_failure(exc: BaseException) -> bool:
@@ -330,11 +385,12 @@ def bedrock_fallback_specs(current_model_id: str) -> list[str]:
     Order:
 
     1. ``[models].fallbacks`` from config (explicit user intent, any provider).
-    2. Catalog ``bedrock_converse`` candidates in the SAME region as the
-       failed model, one per model family, excluding the failed model's own
-       family (its access grant / id problem almost certainly applies to its
-       other versions too).
-    3. The same, for other regions, as a last resort.
+    2. Other versions of the failed model in the same geography (access is
+       granted model by model, so an older Sonnet can work where the newest
+       does not, and a retired id's successor usually does).
+    3. Catalog ``bedrock_converse`` candidates in the SAME region as the
+       failed model, one per other model family.
+    4. The same, for other regions, as a last resort.
 
     Args:
         current_model_id: The native id of the model that just failed.
@@ -354,11 +410,15 @@ def bedrock_fallback_specs(current_model_id: str) -> list[str]:
             "could not load [models].fallbacks for bedrock ladder", exc_info=True
         )
 
-    cur_region, cur_core = _split_region(_bare_model_id(current_model_id))
+    cur_id = _bare_model_id(current_model_id)
+    cur_region, cur_core = _split_region(cur_id)
     cur_family = _model_family(cur_core) if cur_core else ""
     catalog_specs = [
         f"bedrock_converse:{mid}"
-        for mid in _diverse_candidates(cur_region, exclude_family=cur_family)
+        for mid in (
+            *_other_versions(cur_id),
+            *_diverse_candidates(cur_region, exclude_family=cur_family),
+        )
     ]
 
     out: list[str] = []

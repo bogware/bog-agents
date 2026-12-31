@@ -45,6 +45,21 @@ class _FakeModel:
         return {"model_name": self._id}
 
 
+class _FakeConverseModel(_FakeModel):
+    """Shaped like `langchain_aws.ChatBedrockConverse`: the id is `model_id`.
+
+    Checked against the real class (langchain-aws 1.x): `model_dump()` has
+    `model_id` and neither `model_name` nor `model`.
+    """
+
+    def __init__(self, model_id: str) -> None:
+        super().__init__(model_id)
+        self.model_id = model_id
+
+    def model_dump(self) -> dict[str, str]:
+        return {"model_id": self._id, "region_name": "us-east-1"}
+
+
 class _FakeRequest:
     """Minimal ``ModelRequest`` stand-in: just ``.model`` + ``.override``."""
 
@@ -55,8 +70,9 @@ class _FakeRequest:
         return _FakeRequest(model if model is not None else self.model)
 
 
-_OPUS = "us.anthropic.claude-opus-4-8"
-_SONNET = "us.anthropic.claude-sonnet-4-6"
+_OPUS = "us.anthropic.claude-opus-5-6"
+_OLDER_OPUS = "us.anthropic.claude-opus-5-5"
+_SONNET = "us.anthropic.claude-sonnet-5-6"
 
 
 def _access_denied() -> _FakeClientError:
@@ -95,7 +111,7 @@ class TestHelpers:
 
     def test_is_bedrock_chat_model_false_for_other(self) -> None:
         assert (
-            is_bedrock_chat_model(_FakeModel("us.anthropic.claude-opus-4-8")) is False
+            is_bedrock_chat_model(_FakeModel("us.anthropic.claude-sonnet-5-6")) is False
         )
 
     def test_bare_model_id_preserves_version_colon(self) -> None:
@@ -111,15 +127,35 @@ class TestHelpers:
 class TestFallbackLadder:
     def test_ladder_is_diverse_and_excludes_failed_family(self) -> None:
         ladder = bedrock_fallback_specs(_OPUS)
-        # Never retries the same model family in another region/version.
-        assert all("claude-opus" not in spec for spec in ladder)
-        # Leads with a different Claude tier, same region.
-        assert ladder[0] == f"bedrock_converse:{_SONNET}"
+        assert f"bedrock_converse:{_OPUS}" not in ladder
+        # Other versions of the failed tier come first: access is granted
+        # model by model, so the previous Opus is the closest substitute.
+        assert ladder[0] == f"bedrock_converse:{_OLDER_OPUS}"
+        opus = [spec for spec in ladder if "claude-opus" in spec]
+        assert ladder[: len(opus)] == opus
+        assert all(".us." not in spec and ":us." in spec for spec in opus)
+        # Then a different Claude tier, same region.
+        assert ladder[len(opus)] == f"bedrock_converse:{_SONNET}"
+        # Every other family appears once.
+        rest = [_bare_model_id(spec) for spec in ladder[len(opus) :]]
+        families = [_model_family(mid.split(".", 1)[1]) for mid in rest]
+        assert len(families) == len(set(families))
         # Reaches a broadly-available Amazon Nova model within the hop budget.
-        assert any("amazon.nova" in spec for spec in ladder[:6])
+        assert any("amazon.nova" in spec for spec in ladder[:8])
+
+    def test_ladder_reaches_the_previous_generation_of_the_same_tier(self) -> None:
+        # Seen live on 2026-12-31: Sonnet 4.6 callable, every Sonnet 5 denied.
+        ladder = bedrock_fallback_specs(_SONNET)
+        assert "bedrock_converse:us.anthropic.claude-sonnet-4-6" in ladder[:4]
+
+    def test_ladder_for_a_region_without_its_own_family_uses_global(self) -> None:
+        ladder = bedrock_fallback_specs("jp.anthropic.claude-sonnet-5-5")
+        claude = [_bare_model_id(s) for s in ladder if "anthropic." in s]
+        # `us.` and `eu.` profiles cannot be called from Tokyo.
+        assert all(mid.startswith(("jp.", "global.")) for mid in claude), claude
 
     def test_ladder_prefers_same_region(self) -> None:
-        ladder = bedrock_fallback_specs("eu.anthropic.claude-opus-4-8")
+        ladder = bedrock_fallback_specs("eu.anthropic.claude-opus-5-5")
         # Same-region (eu.) alternates come before any cross-region ones.
         first = _bare_model_id(ladder[0])
         assert first.startswith("eu."), ladder
@@ -145,9 +181,59 @@ class TestSyncResilience:
         content = result.result[0].content
         assert f"hi from {_SONNET}" in content  # answered by the fallback model
         assert "Bedrock" in content and _SONNET in content  # announced the switch
-        # Primary tried once, then exactly one fallback hop succeeded.
+        # Primary tried once, then the other Opus versions, then Sonnet answered.
         assert seen[0] == _OPUS
-        assert seen[1] == _SONNET
+        assert seen[-1] == _SONNET
+        assert all("opus" in mid for mid in seen[:-1])
+        assert len(seen) == len(set(seen))  # no model tried twice
+
+    def test_a_real_shaped_bedrock_model_falls_back_within_its_own_tier(
+        self, patched_mw: BedrockResilienceMiddleware
+    ) -> None:
+        """The live case of 2026-12-31: Sonnet 5 refused, Sonnet 4.6 allowed.
+
+        The id of a real Bedrock model was unreadable, so the ladder started
+        from nothing and the turn was answered by Amazon Nova.
+        """
+        allowed = "us.anthropic.claude-sonnet-4-6"
+        seen: list[str] = []
+
+        def call_next(req: _FakeRequest) -> ModelResponse:
+            mid = req.model._id
+            seen.append(mid)
+            if mid != allowed:
+                raise _access_denied()
+            return ModelResponse(result=[AIMessage(content=f"hi from {mid}")])
+
+        result = patched_mw.wrap_model_call(
+            request=_FakeRequest(_FakeConverseModel(_SONNET)), call_next=call_next
+        )
+        content = result.result[0].content
+        assert f"hi from {allowed}" in content
+        assert seen[0] == _SONNET
+        assert seen[-1] == allowed
+        assert all("claude-sonnet" in mid for mid in seen)
+        # The note names the model that failed.
+        assert _SONNET in content
+        assert "the configured model" not in content
+
+    def test_only_the_newest_version_denied_falls_back_to_the_previous_one(
+        self, patched_mw: BedrockResilienceMiddleware
+    ) -> None:
+        seen: list[str] = []
+
+        def call_next(req: _FakeRequest) -> ModelResponse:
+            mid = req.model._id
+            seen.append(mid)
+            if mid == _OPUS:
+                raise _access_denied()
+            return ModelResponse(result=[AIMessage(content=f"hi from {mid}")])
+
+        result = patched_mw.wrap_model_call(
+            request=_FakeRequest(_FakeModel(_OPUS)), call_next=call_next
+        )
+        assert seen == [_OPUS, _OLDER_OPUS]
+        assert f"hi from {_OLDER_OPUS}" in result.result[0].content
 
     def test_access_denied_all_fail_yields_diagnosis(
         self, patched_mw: BedrockResilienceMiddleware
@@ -297,12 +383,12 @@ class TestPickHittableModel:
 
         _install_fake_boto3(monkeypatch, _FakeRuntime())
         picked, err = pick_hittable_bedrock_model(
-            ["us.anthropic.claude-opus-4-8", "us.amazon.nova-lite-v1:0"],
+            ["us.anthropic.claude-sonnet-5-6", "us.amazon.nova-lite-v1:0"],
             "us-east-1",
         )
         assert picked == "us.amazon.nova-lite-v1:0"
         assert err is None
-        assert calls == ["us.anthropic.claude-opus-4-8", "us.amazon.nova-lite-v1:0"]
+        assert calls == ["us.anthropic.claude-sonnet-5-6", "us.amazon.nova-lite-v1:0"]
 
     def test_account_wide_failure_aborts_early(
         self, monkeypatch: pytest.MonkeyPatch
@@ -316,31 +402,87 @@ class TestPickHittableModel:
 
         _install_fake_boto3(monkeypatch, _FakeRuntime())
         picked, err = pick_hittable_bedrock_model(
-            ["us.anthropic.claude-opus-4-8", "us.amazon.nova-lite-v1:0"],
+            ["us.anthropic.claude-sonnet-5-6", "us.amazon.nova-lite-v1:0"],
             "us-east-1",
         )
         assert picked is None
         assert err is not None
         assert err.kind == BedrockErrorKind.CREDENTIALS_MISSING
         # Stopped after the first probe — no point trying more models.
-        assert calls == ["us.anthropic.claude-opus-4-8"]
+        assert calls == ["us.anthropic.claude-sonnet-5-6"]
 
 
 class TestCatalogRefresh:
-    def test_bedrock_leads_with_current_opus(self) -> None:
+    def test_bedrock_leads_with_a_current_sonnet(self) -> None:
         from bog_agents_cli.provider_catalog import DEFAULT_MODEL_CANDIDATES
 
-        for provider in ("bedrock", "bedrock_converse"):
-            ids = list(DEFAULT_MODEL_CANDIDATES[provider])
-            assert ids[0] == "us.anthropic.claude-opus-4-8", provider
-            # 4-7 retained as a probe fallback (its Bedrock-id validity vs 4-8
-            # is account-dependent; the probe self-corrects either way), but
-            # after the current 4-8.
-            joined = " ".join(ids)
-            assert "claude-opus-4-7" in joined
-            assert joined.index("claude-opus-4-8") < joined.index("claude-opus-4-7")
+        # Sonnet-class first, as for `anthropic` (v6 CLI-6): a first run
+        # should not land on the most expensive tier by accident.
+        assert DEFAULT_MODEL_CANDIDATES["bedrock"][0] == _SONNET
+        # One list for both providers: they take the same ids.
+        assert (
+            DEFAULT_MODEL_CANDIDATES["bedrock"]
+            is DEFAULT_MODEL_CANDIDATES["bedrock_converse"]
+        )
 
-    def test_diverse_candidates_one_per_family(self) -> None:
+    def test_no_claude_id_uses_a_prefix_claude_is_not_served_under(self) -> None:
+        from bog_agents_cli.provider_catalog import DEFAULT_MODEL_CANDIDATES
+
+        ids = DEFAULT_MODEL_CANDIDATES["bedrock_converse"]
+        claude = [mid for mid in ids if ".anthropic." in mid]
+        assert claude
+        # `apac.anthropic.*` and `sa.anthropic.*` are not valid model ids.
+        served = ("us.", "eu.", "jp.", "au.", "in.", "ca.", "global.")
+        assert [mid for mid in claude if not mid.startswith(served)] == []
+        assert len(ids) == len(set(ids))
+
+    def test_ids_that_bedrock_never_served_are_gone(self) -> None:
+        from bog_agents_cli.provider_catalog import DEFAULT_MODEL_CANDIDATES
+
+        joined = " ".join(DEFAULT_MODEL_CANDIDATES["bedrock_converse"])
+        for missing in (
+            "nova-premier",
+            "mistral-large-3-2411",
+            "deepseek.deepseek-r1",
+            "claude-opus-4-6 ",
+        ):
+            assert missing not in joined + " "
+
+    def test_the_three_profile_prefix_lists_agree(self) -> None:
+        from bog_agents._models import _BEDROCK_PROFILE_PREFIXES
+
+        from bog_agents_cli.bedrock_resilience import _REGION_PREFIXES
+        from bog_agents_cli.provider_catalog import BEDROCK_REGION_PREFIXES
+
+        assert set(_BEDROCK_PROFILE_PREFIXES) == set(BEDROCK_REGION_PREFIXES)
+        assert _REGION_PREFIXES is BEDROCK_REGION_PREFIXES
+
+    @pytest.mark.parametrize(
+        ("region", "prefix"),
+        [
+            ("us-east-1", "us"),
+            ("eu-west-1", "eu"),
+            ("ap-northeast-1", "jp"),
+            ("ap-southeast-2", "au"),
+            ("ap-south-1", "in"),
+            ("ap-southeast-1", "global"),
+            ("sa-east-1", "global"),
+            (None, "us"),
+        ],
+    )
+    def test_region_prefix_is_the_sdk_rule(
+        self, region: str | None, prefix: str
+    ) -> None:
+        from bog_agents._models import _resolve_bedrock_region_prefix
+
+        from bog_agents_cli.bedrock_resilience import _region_prefix
+
+        assert _region_prefix(region) == prefix
+        assert _region_prefix(region) == _resolve_bedrock_region_prefix(region)
+
+    def test_first_run_candidates_try_the_leading_tier_before_other_families(
+        self,
+    ) -> None:
         from bog_agents_cli.bedrock_resilience import (
             _model_family,
             _split_region,
@@ -348,8 +490,57 @@ class TestCatalogRefresh:
         )
 
         cands = diverse_bedrock_candidates("us-east-1")
+        assert cands[0] == _SONNET
         families = [_model_family(_split_region(c)[1]) for c in cands]
-        assert len(families) == len(set(families))  # no family repeated
-        # Opus first (Claude-first), Nova reachable within the probe budget.
-        assert cands[0] == "us.anthropic.claude-opus-4-8"
+        sonnets = families.count("anthropic.claude-sonnet")
+        # Every Sonnet version, newest first, then one id per other family.
+        assert families[:sonnets] == ["anthropic.claude-sonnet"] * sonnets
+        assert "us.anthropic.claude-sonnet-4-6" in cands[:sonnets]
+        rest = families[sonnets:]
+        assert len(rest) == len(set(rest))
+        assert len(cands) == len(set(cands))
+        # Nova reachable within the probe budget (`max_attempts=8`).
         assert any("amazon.nova" in c for c in cands[:8])
+
+    @pytest.mark.parametrize(
+        ("region", "prefix"),
+        [
+            ("ap-northeast-1", "jp."),
+            ("ap-southeast-2", "au."),
+            ("sa-east-1", "global."),
+        ],
+    )
+    def test_first_run_candidates_follow_the_region(
+        self, region: str, prefix: str
+    ) -> None:
+        from bog_agents_cli.bedrock_resilience import diverse_bedrock_candidates
+
+        cands = diverse_bedrock_candidates(region)
+        assert cands[0].startswith(f"{prefix}anthropic.claude-sonnet")
+        claude = [c for c in cands if ".anthropic." in c]
+        assert all(c.startswith((prefix, "global.")) for c in claude), claude
+
+
+class TestProbesSendNoTemperature:
+    """Claude Opus 4.7 and later reject `temperature` with a 400."""
+
+    def test_pick_probe(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        sent: list[dict[str, Any]] = []
+
+        class _FakeRuntime:
+            def converse(self, **kwargs: Any) -> dict[str, Any]:
+                sent.append(kwargs)
+                return {"output": {}}
+
+        _install_fake_boto3(monkeypatch, _FakeRuntime())
+        picked, err = pick_hittable_bedrock_model([_SONNET], "us-east-1")
+        assert (picked, err) == (_SONNET, None)
+        assert sent[0]["inferenceConfig"] == {"maxTokens": 1}
+
+    def test_no_bedrock_request_in_the_module_sets_one(self) -> None:
+        import inspect
+
+        from bog_agents_cli import _bedrock
+
+        source = inspect.getsource(_bedrock)
+        assert '"temperature"' not in source

@@ -54,14 +54,102 @@ BEDROCK_VENDOR_PREFIXES: tuple[str, ...] = (
 """Vendor prefixes used by direct Amazon Bedrock model IDs."""
 
 BEDROCK_REGION_PREFIXES: tuple[str, ...] = (
+    "amer.",
     "apac.",
+    "au.",
+    "ca.",
     "eu.",
     "global.",
+    "in.",
     "jp.",
     "sa.",
     "us.",
+    "us-gov.",
 )
-"""Cross-region prefixes used by Bedrock inference profile IDs."""
+"""Prefixes used by Bedrock inference profile IDs.
+
+Keep in step with `bog_agents._models._BEDROCK_PROFILE_PREFIXES` and
+`bedrock_resilience._REGION_PREFIXES`; a test compares the three.
+"""
+
+_BEDROCK_MODELS: tuple[str, ...] = (
+    # Ids `ListInferenceProfiles` / `ListFoundationModels` returned on
+    # 2026-12-31, newest of each tier first within a geography. See
+    # docs/providers/bedrock.md.
+    #
+    # Claude 4 and later is served only through an inference profile: the bare
+    # `anthropic.claude-...` id returns AccessDenied even with model access
+    # granted. `bog_agents._models` rewrites a bare id for the configured
+    # region as a safety net; the list names the profile ids so the picker
+    # shows them as they are.
+    #
+    # Sonnet-class leads, as in the `anthropic` list: a first run should not
+    # land on the most expensive tier by accident.
+    #
+    # ─── ANTHROPIC CLAUDE: us. (us-east-1, us-east-2, us-west-2, ca-central-1) ───
+    "us.anthropic.claude-sonnet-5-6",
+    "us.anthropic.claude-opus-5-6",
+    "us.anthropic.claude-haiku-5-5",
+    "us.anthropic.claude-fable-5-2",
+    "us.anthropic.claude-sonnet-5-5",
+    "us.anthropic.claude-opus-5-5",
+    "us.anthropic.claude-sonnet-5",
+    "us.anthropic.claude-opus-5",
+    "us.anthropic.claude-opus-4-8",
+    "us.anthropic.claude-sonnet-4-6",
+    "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+    # ─── eu. (no 5.6 profile there on that date) ────────────────────────────
+    "eu.anthropic.claude-sonnet-5-5",
+    "eu.anthropic.claude-opus-5-5",
+    "eu.anthropic.claude-haiku-5-5",
+    "eu.anthropic.claude-fable-5-2",
+    "eu.anthropic.claude-sonnet-5",
+    "eu.anthropic.claude-opus-4-8",
+    "eu.anthropic.claude-sonnet-4-6",
+    "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
+    # ─── jp. (Tokyo, Osaka) ─────────────────────────────────────────────────
+    "jp.anthropic.claude-sonnet-5-5",
+    "jp.anthropic.claude-opus-5-5",
+    "jp.anthropic.claude-haiku-5-5",
+    "jp.anthropic.claude-sonnet-4-6",
+    # ─── au. (Sydney) ───────────────────────────────────────────────────────
+    "au.anthropic.claude-sonnet-5-5",
+    "au.anthropic.claude-opus-5-5",
+    "au.anthropic.claude-haiku-5-5",
+    "au.anthropic.claude-sonnet-4-6",
+    # ─── in. (Mumbai) ───────────────────────────────────────────────────────
+    "in.anthropic.claude-sonnet-5-6",
+    "in.anthropic.claude-opus-5",
+    "in.anthropic.claude-haiku-5-5",
+    # ─── global. (every region; the only Claude profile in sa-east-1,
+    #     ap-southeast-1 and ap-northeast-2. There is no `apac.` or `sa.`
+    #     profile for Claude) ──────────────────────────────────────────────
+    "global.anthropic.claude-sonnet-5-6",
+    "global.anthropic.claude-opus-5-6",
+    "global.anthropic.claude-haiku-5-5",
+    "global.anthropic.claude-fable-5-2",
+    "global.anthropic.claude-sonnet-4-6",
+    "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+    # ─── AMAZON NOVA ────────────────────────────────────────────────────────
+    "us.amazon.nova-2-lite-v1:0",
+    "us.amazon.nova-pro-v1:0",
+    "us.amazon.nova-lite-v1:0",
+    "us.amazon.nova-micro-v1:0",
+    "eu.amazon.nova-2-lite-v1:0",
+    "eu.amazon.nova-pro-v1:0",
+    "eu.amazon.nova-lite-v1:0",
+    "global.amazon.nova-2-lite-v1:0",
+    # ─── MISTRAL ────────────────────────────────────────────────────────────
+    "mistral.mistral-large-3-675b-instruct",
+    "us.mistral.pixtral-large-2502-v1:0",
+    # ─── DEEPSEEK ───────────────────────────────────────────────────────────
+    "deepseek.v3.2",
+)
+"""Bedrock model ids offered by the picker and probed on a first run.
+
+No Meta Llama entry: every Llama model Bedrock listed that day was `LEGACY`,
+which an account that has not used it before cannot call.
+"""
 
 DEFAULT_MODEL_CANDIDATES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
@@ -93,81 +181,10 @@ DEFAULT_MODEL_CANDIDATES: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "gpt-5.2",
             "gpt-5",
         ),
-        "bedrock": (
-            # AWS Bedrock model IDs, refreshed 2026-06-17.
-            #
-            # Anthropic Claude 4.x on Bedrock REQUIRES a cross-region
-            # inference profile prefix (us./eu./apac./...); the bare
-            # `anthropic.claude-opus-4-8` IDs return AccessDenied even
-            # when the account has model access granted. The auto-
-            # resolver in `bog_agents._models` rewrites bare→regional
-            # based on AWS_REGION as a safety net, but the catalog lists
-            # the regional profile IDs directly so the picker surfaces
-            # them as first-class entries. See docs/providers/bedrock.md.
-            #
-            # ─── ANTHROPIC CLAUDE (inference profiles required) ─────
-            "us.anthropic.claude-opus-4-8",
-            "eu.anthropic.claude-opus-4-8",
-            "apac.anthropic.claude-opus-4-8",
-            "us.anthropic.claude-opus-4-7",
-            "eu.anthropic.claude-opus-4-7",
-            "apac.anthropic.claude-opus-4-7",
-            "us.anthropic.claude-sonnet-4-6",
-            "eu.anthropic.claude-sonnet-4-6",
-            "apac.anthropic.claude-sonnet-4-6",
-            "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-            "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
-            "apac.anthropic.claude-haiku-4-5-20251001-v1:0",
-            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
-            "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
-            "us.anthropic.claude-opus-4-1-20250805-v1:0",
-            # ─── AMAZON NOVA ─────────────────────────────────────────
-            "us.amazon.nova-premier-v1:0",
-            "us.amazon.nova-pro-v1:0",
-            "us.amazon.nova-lite-v1:0",
-            "us.amazon.nova-micro-v1:0",
-            # ─── META LLAMA ──────────────────────────────────────────
-            "us.meta.llama4-maverick-17b-instruct-v1:0",
-            "us.meta.llama4-scout-17b-instruct-v1:0",
-            "us.meta.llama3-3-70b-instruct-v1:0",
-            # ─── MISTRAL ─────────────────────────────────────────────
-            "us.mistral.mistral-large-3-2411-v1:0",
-            "us.mistral.pixtral-large-2502-v1:0",
-        ),
-        # bedrock_converse is the modern Converse API wrapper. Same model
-        # IDs as bedrock (above) plus DeepSeek which is converse-only.
-        "bedrock_converse": (
-            # ─── ANTHROPIC CLAUDE (inference profiles required) ─────
-            "us.anthropic.claude-opus-4-8",
-            "eu.anthropic.claude-opus-4-8",
-            "apac.anthropic.claude-opus-4-8",
-            "us.anthropic.claude-opus-4-7",
-            "eu.anthropic.claude-opus-4-7",
-            "apac.anthropic.claude-opus-4-7",
-            "us.anthropic.claude-sonnet-4-6",
-            "eu.anthropic.claude-sonnet-4-6",
-            "apac.anthropic.claude-sonnet-4-6",
-            "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-            "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
-            "apac.anthropic.claude-haiku-4-5-20251001-v1:0",
-            "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
-            "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
-            "us.anthropic.claude-opus-4-1-20250805-v1:0",
-            # ─── AMAZON NOVA ─────────────────────────────────────────
-            "us.amazon.nova-premier-v1:0",
-            "us.amazon.nova-pro-v1:0",
-            "us.amazon.nova-lite-v1:0",
-            "us.amazon.nova-micro-v1:0",
-            # ─── META LLAMA ──────────────────────────────────────────
-            "us.meta.llama4-maverick-17b-instruct-v1:0",
-            "us.meta.llama4-scout-17b-instruct-v1:0",
-            "us.meta.llama3-3-70b-instruct-v1:0",
-            # ─── MISTRAL ─────────────────────────────────────────────
-            "us.mistral.mistral-large-3-2411-v1:0",
-            "us.mistral.pixtral-large-2502-v1:0",
-            # ─── DEEPSEEK (converse-only) ────────────────────────────
-            "us.deepseek.deepseek-r1-v1:0",
-        ),
+        # `bedrock` (InvokeModel) and `bedrock_converse` (the Converse API)
+        # take the same ids.
+        "bedrock": _BEDROCK_MODELS,
+        "bedrock_converse": _BEDROCK_MODELS,
         "google_genai": (
             # Live IDs from ai.google.dev/gemini-api/docs/models
             # (fetched 2026-04-30). Preview models clearly marked.
@@ -512,12 +529,13 @@ class ModelDisplay:
 
 
 _CLAUDE_NAME_RE = re.compile(
-    r"claude[-_.]?(opus|sonnet|haiku)[-_.]?(\d+)(?:[-_.](\d+))?",
+    # `(?!\d)`: a date suffix (`claude-fable-5-20260101`) is not a minor version.
+    r"claude[-_.]?(opus|sonnet|haiku|fable|mythos)[-_.]?(\d+)(?:[-_.](\d{1,2})(?!\d))?",
     re.IGNORECASE,
 )
 _GEMINI_NAME_RE = re.compile(r"gemini[-_.]?(\d+)(?:[-_.](\d+))?", re.IGNORECASE)
 _GPT_NAME_RE = re.compile(r"gpt[-_.]?(\d+)(?:[-_.](\d+))?", re.IGNORECASE)
-_NOVA_NAME_RE = re.compile(r"nova[-_.]?(\w+)", re.IGNORECASE)
+_NOVA_NAME_RE = re.compile(r"nova[-_.]?(?:(\d+)[-_.])?([a-z]+)", re.IGNORECASE)
 _LLAMA_NAME_RE = re.compile(r"llama[-_.]?(\d+)(?:[-_.](\d+))?", re.IGNORECASE)
 
 
@@ -700,9 +718,13 @@ def derive_model_display(provider: str, model_name: str) -> ModelDisplay:
         else:
             display = _humanize_gpt(bare)
     elif family == "nova":
+        # `amazon.nova-pro-v1:0` -> 'Nova Pro'; `amazon.nova-2-lite-v1:0` -> 'Nova 2 Lite'.
         m = _NOVA_NAME_RE.search(bare)
-        tier = m.group(1).capitalize() if m else bare
-        display = f"Nova {tier}"
+        if m:
+            generation = f"{m.group(1)} " if m.group(1) else ""
+            display = f"Nova {generation}{m.group(2).capitalize()}"
+        else:
+            display = f"Nova {bare}"
     elif family == "llama":
         m = _LLAMA_NAME_RE.search(bare)
         if m:
@@ -714,7 +736,15 @@ def derive_model_display(provider: str, model_name: str) -> ModelDisplay:
     elif family == "mistral":
         display = bare.split(":", 1)[0].replace("-", " ").title()
     elif family == "deepseek":
-        display = bare.replace("-", " ").title()
+        # `deepseek.v3.2` -> 'DeepSeek V3.2'; `deepseek.r1-v1:0` -> 'DeepSeek R1'.
+        # `deepseek-chat` (DeepSeek's own API) -> 'DeepSeek Chat'.
+        tail = re.sub(r"^deepseek[.-]", "", bare, flags=re.IGNORECASE)
+        tail = re.sub(r"-v\d+(?::\d+)?$", "", tail)
+        words = [
+            word.upper() if re.match(r"[a-z]\d", word) else word.capitalize()
+            for word in tail.replace("-", " ").split()
+        ]
+        display = " ".join(["DeepSeek", *words])
     else:
         # Last-resort: title-case the bare name (helps Ollama / unknown).
         display = bare.replace("-", " ").replace("_", " ").title() or model_name

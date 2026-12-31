@@ -91,7 +91,52 @@ class TestDeriveModelDisplay:
     def test_nova(self) -> None:
         d = derive_model_display("bedrock_converse", "us.amazon.nova-pro-v1:0")
         assert d.family == "nova"
-        assert "Nova" in d.display_name
+        assert d.display_name == "Nova Pro (Bedrock US)"
+
+    @pytest.mark.parametrize(
+        ("provider", "model", "expected"),
+        [
+            # The second Nova generation used to render as 'Nova 2'.
+            (
+                "bedrock_converse",
+                "us.amazon.nova-2-lite-v1:0",
+                "Nova 2 Lite (Bedrock US)",
+            ),
+            ("bedrock_converse", "amazon.nova-micro-v1:0", "Nova Micro"),
+            # Fable was left as its raw id.
+            ("anthropic", "claude-fable-5-2", "Claude Fable 5.2"),
+            (
+                "bedrock_converse",
+                "global.anthropic.claude-fable-5-2",
+                "Claude Fable 5.2 (Bedrock GLOBAL)",
+            ),
+            (
+                "bedrock_converse",
+                "au.anthropic.claude-sonnet-5-5",
+                "Claude Sonnet 5.5 (Bedrock AU)",
+            ),
+            (
+                "bedrock_converse",
+                "in.anthropic.claude-opus-5",
+                "Claude Opus 5 (Bedrock IN)",
+            ),
+            # A date is not a minor version.
+            (
+                "bedrock_converse",
+                "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+                "Claude Haiku 4.5 (Bedrock US)",
+            ),
+            ("anthropic", "claude-opus-5-20260101", "Claude Opus 5"),
+            # `deepseek.v3.2` used to render as 'V3.2'.
+            ("bedrock_converse", "deepseek.v3.2", "DeepSeek V3.2"),
+            ("bedrock_converse", "us.deepseek.r1-v1:0", "DeepSeek R1 (Bedrock US)"),
+            ("deepseek", "deepseek-chat", "DeepSeek Chat"),
+        ],
+    )
+    def test_names_of_current_models(
+        self, provider: str, model: str, expected: str
+    ) -> None:
+        assert derive_model_display(provider, model).display_name == expected
 
     def test_ollama_unknown_falls_back_gracefully(self) -> None:
         # The qwen prefix should yield a sensible fallback rather than crashing.
@@ -194,8 +239,8 @@ class TestCachedCatalog:
 class TestBedrockCatalogIntegrity:
     """Guard rails on the curated Bedrock model lists.
 
-    Claude 4.x on Bedrock requires a cross-region inference profile
-    prefix (us./eu./apac.). The bare ``anthropic.claude-4*`` ids return
+    Claude 4 and later on Bedrock requires an inference profile prefix
+    (us./eu./jp./au./in./global.). The bare ``anthropic.claude-*`` ids return
     AccessDenied even when model access is granted, so they must NOT
     appear in either Bedrock catalog — otherwise the model picker
     surfaces a guaranteed-failure entry. The SDK has a runtime auto-
@@ -206,16 +251,11 @@ class TestBedrockCatalogIntegrity:
     @pytest.mark.parametrize("provider", ["bedrock", "bedrock_converse"])
     def test_no_bare_claude_4_ids(self, provider: str) -> None:
         models = DEFAULT_MODEL_CANDIDATES[provider]
-        offenders = [
-            m
-            for m in models
-            if m.startswith("anthropic.claude-")
-            and any(f"claude-{v}-4-" in m for v in ("opus", "sonnet", "haiku"))
-        ]
+        offenders = [m for m in models if m.startswith("anthropic.claude-")]
         assert not offenders, (
-            f"{provider} catalog contains bare Claude 4.x ids that return "
-            f"AccessDenied on Bedrock: {offenders}. Add a regional prefix "
-            f"(us./eu./apac.) or drop the entry entirely."
+            f"{provider} catalog contains bare Claude ids that return "
+            f"AccessDenied on Bedrock: {offenders}. Add a profile prefix "
+            f"(us./eu./jp./au./in./global.) or drop the entry entirely."
         )
 
     @pytest.mark.parametrize("provider", ["bedrock", "bedrock_converse"])

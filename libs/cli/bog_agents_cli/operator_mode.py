@@ -105,12 +105,16 @@ BUILTIN_PRESETS: dict[str, dict[str, TierSpec]] = {
         "max": TierSpec("anthropic:claude-opus-5-6", "max"),
     },
     "bedrock": {
-        # Bare ids — the SDK's bedrock normaliser adds the regional
-        # inference-profile prefix (us./eu./…) from AWS_REGION at resolve time.
-        "easy": TierSpec("bedrock:anthropic.claude-haiku-4-5", "low"),
-        "medium": TierSpec("bedrock:anthropic.claude-sonnet-4-6", "medium"),
-        "hard": TierSpec("bedrock:anthropic.claude-opus-4-6", "high"),
-        "max": TierSpec("bedrock:anthropic.claude-opus-4-6", "max"),
+        # Bare ids — the SDK's bedrock normaliser adds the inference-profile
+        # prefix (us./eu./jp./…) from AWS_REGION at resolve time. The 5.5
+        # generation, not 5.6: on 2026-12-31 it was the newest with a profile
+        # in every geography that has one (us, eu, jp, au). The earlier
+        # `claude-haiku-4-5` / `claude-opus-4-6` entries were not valid
+        # Bedrock ids (those need `-20251001-v1:0` / `-v1`).
+        "easy": TierSpec("bedrock:anthropic.claude-haiku-5-5", "low"),
+        "medium": TierSpec("bedrock:anthropic.claude-sonnet-5-5", "medium"),
+        "hard": TierSpec("bedrock:anthropic.claude-opus-5-5", "high"),
+        "max": TierSpec("bedrock:anthropic.claude-opus-5-5", "max"),
     },
     "local": {
         # Tool-capable local defaults; users with bigger cards override these.

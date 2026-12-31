@@ -192,14 +192,19 @@ class TestBedrockRegionPrefix:
             ("eu-west-1", "eu"),
             ("eu-central-1", "eu"),
             ("ap-northeast-1", "jp"),
-            ("ap-northeast-2", "apac"),
-            ("ap-southeast-1", "apac"),
-            ("ap-southeast-2", "apac"),
-            ("sa-east-1", "sa"),
+            ("ap-northeast-3", "jp"),
+            ("ap-southeast-2", "au"),
+            ("ap-south-1", "in"),
+            # No regional Claude family: `global.` is the only profile listed.
+            ("ap-northeast-2", "global"),
+            ("ap-southeast-1", "global"),
+            ("sa-east-1", "global"),
+            ("af-south-1", "global"),
+            ("us-gov-west-1", "us-gov"),
+            ("us-gov-east-1", "us-gov"),
             ("US-EAST-1", "us"),
             ("", "us"),
             (None, "us"),
-            ("af-south-1", "us"),
         ],
     )
     def test_region_to_prefix(self, region: str | None, expected: str) -> None:
@@ -246,12 +251,34 @@ class TestNormalizeBedrockModelId:
         monkeypatch.setenv("AWS_REGION", "ap-northeast-1")
         assert _normalize_bedrock_model_id("bedrock_converse:anthropic.claude-opus-4-7") == "bedrock_converse:jp.anthropic.claude-opus-4-7"
 
-    def test_claude_4_apac_rewritten(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_claude_4_australia_rewritten(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("AWS_REGION", "ap-southeast-2")
         assert (
             _normalize_bedrock_model_id("bedrock_converse:anthropic.claude-haiku-4-5-20251001-v1:0")
-            == "bedrock_converse:apac.anthropic.claude-haiku-4-5-20251001-v1:0"
+            == "bedrock_converse:au.anthropic.claude-haiku-4-5-20251001-v1:0"
         )
+
+    def test_a_region_without_a_claude_family_gets_the_global_profile(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # There is no `apac.` or `sa.` profile for Claude; those ids are invalid.
+        monkeypatch.setenv("AWS_REGION", "ap-southeast-1")
+        assert _normalize_bedrock_model_id("bedrock_converse:anthropic.claude-sonnet-5-6") == "bedrock_converse:global.anthropic.claude-sonnet-5-6"
+
+    @pytest.mark.parametrize("model_id", ["anthropic.claude-fable-5-2", "anthropic.claude-haiku-5-5", "anthropic.claude-newfamily-9"])
+    def test_every_family_since_claude_4_is_rewritten(self, monkeypatch: pytest.MonkeyPatch, model_id: str) -> None:
+        monkeypatch.setenv("AWS_REGION", "us-east-1")
+        assert _normalize_bedrock_model_id(f"bedrock_converse:{model_id}") == f"bedrock_converse:us.{model_id}"
+
+    @pytest.mark.parametrize("model_id", ["anthropic.claude-instant-v1", "anthropic.claude-v2:1", "anthropic.claude-3-haiku-20240307-v1:0"])
+    def test_older_claude_ids_stay_bare(self, monkeypatch: pytest.MonkeyPatch, model_id: str) -> None:
+        monkeypatch.setenv("AWS_REGION", "us-east-1")
+        spec = f"bedrock_converse:{model_id}"
+        assert _normalize_bedrock_model_id(spec) == spec
+
+    @pytest.mark.parametrize("prefix", ["au", "in", "ca", "jp", "global", "us-gov"])
+    def test_every_profile_prefix_is_left_alone(self, monkeypatch: pytest.MonkeyPatch, prefix: str) -> None:
+        monkeypatch.setenv("AWS_REGION", "us-east-1")
+        spec = f"bedrock_converse:{prefix}.anthropic.claude-sonnet-5-5"
+        assert _normalize_bedrock_model_id(spec) == spec
 
     def test_no_region_falls_back_to_us(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("AWS_REGION", raising=False)

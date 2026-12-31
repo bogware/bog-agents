@@ -37,27 +37,52 @@ pip install --upgrade 'bog-agents[bedrock]'
 
 ## Inference profiles — the thing that bites everyone
 
-Claude 4.x on Bedrock **requires** a cross-region inference profile
-prefix:
+Claude 4 and later on Bedrock is served **only** through an inference
+profile: the model id carries a prefix that says where the request may
+run.
 
 | Region you call from | Prefix | Example model id |
 |---|---|---|
-| us-east-1 / us-west-2 / ca-central-1 | `us.` | `us.anthropic.claude-opus-4-7` |
-| eu-west-1 / eu-central-1 / eu-west-3 | `eu.` | `eu.anthropic.claude-sonnet-4-6` |
-| ap-southeast-1 / ap-southeast-2 | `apac.` | `apac.anthropic.claude-haiku-4-5-20251001-v1:0` |
-| ap-northeast-1 (Tokyo) | `jp.` | `jp.anthropic.claude-opus-4-7` |
-| sa-east-1 | `sa.` | `sa.anthropic.claude-sonnet-4-6` |
+| us-east-1 / us-east-2 / us-west-2 / ca-central-1 | `us.` | `us.anthropic.claude-sonnet-5-6` |
+| eu-west-1 / eu-central-1 / eu-north-1 / eu-west-2 | `eu.` | `eu.anthropic.claude-sonnet-5-5` |
+| ap-northeast-1 (Tokyo) / ap-northeast-3 (Osaka) | `jp.` | `jp.anthropic.claude-sonnet-5-5` |
+| ap-southeast-2 (Sydney) | `au.` | `au.anthropic.claude-sonnet-5-5` |
+| ap-south-1 (Mumbai) | `in.` | `in.anthropic.claude-sonnet-5-6` |
+| any commercial region | `global.` | `global.anthropic.claude-sonnet-5-6` |
 
-The bare id `anthropic.claude-opus-4-7` returns `AccessDeniedException`
-even when you have model access granted. AWS retired on-demand
-throughput for the Claude 4.x line; cross-region profiles are now
-the only path.
+This is what `ListInferenceProfiles` returned in each of those regions on
+2026-12-31. Three things follow from it:
 
-bog-agents auto-rewrites bare → prefixed based on `AWS_REGION` at
-agent-creation time, with a `WARNING` log so the rewrite is visible
-in `--debug`. The model picker only lists the prefixed ids, so
-clicking through never hits the trap. Set the prefix explicitly to
-silence the rewrite log.
+- **A regional family is not complete.** `eu.`, `jp.` and `au.` had no
+  Claude 5.6 profile on that date; `in.` had Sonnet 5.6 and not Sonnet 5.5.
+  `aws bedrock list-inference-profiles --region <region>` prints what yours
+  has today.
+- **There is no `apac.` or `sa.` profile for Claude.** sa-east-1,
+  ap-southeast-1 and ap-northeast-2 list `global.` alone.
+  `apac.anthropic.claude-…` is not a valid model id (those prefixes carry
+  other vendors' models, such as Nova).
+- **`global.` can be served from any commercial region.** If your data must
+  stay in a geography, use that geography's prefix and not `global.`.
+
+The bare id `anthropic.claude-sonnet-5-6` returns `AccessDeniedException`
+even when you have model access granted: AWS treats it as a request for
+on-demand throughput, which these models do not offer.
+
+bog-agents rewrites a bare Claude id to the profile for `AWS_REGION` at
+agent-creation time, with a `WARNING` log so the rewrite is visible in
+`--debug`. It picks the regional family where one exists and `global.`
+where none does, so in sa-east-1, ap-southeast-1 or ap-northeast-2 a bare
+id becomes a `global.` id. Write the prefix yourself to choose otherwise
+and to silence the log. In a GovCloud region a bare id gets `us-gov.`;
+that one has not been checked against a live GovCloud account.
+
+Access is granted **model by model**: an account can be allowed to call
+Sonnet 4.6 and still get `AccessDeniedException` for every Sonnet 5 id.
+On a first run bog-agents probes the newest Sonnet in your geography,
+then the older Sonnets, then other families, and uses the first one that
+answers. When a model you chose is refused mid-session it tries the other
+versions of that model first, then other families, and says which one it
+switched to.
 
 ## The 30-second setup
 
@@ -80,7 +105,7 @@ bog-agents test-bedrock
 
 # 6. start the TUI and pick a model
 bog-agents
-# then: /model bedrock_converse:us.anthropic.claude-opus-4-7
+# then: /model bedrock_converse:us.anthropic.claude-sonnet-5-6
 ```
 
 If step 5 prints `[OK]` on every line you're done. If anything is
@@ -105,7 +130,7 @@ Re-run `bog-agents test-bedrock` after the grant lands.
 
 Once your environment is set up:
 
-- **`/model`** opens the picker. Bedrock entries show **`Bedrock US/EU/APAC`** suffixes for the inference-profile family. Press **Ctrl+T** with a Bedrock model highlighted to run the deep 6-step probe right inside the picker.
+- **`/model`** opens the picker. Bedrock entries show a **`(Bedrock US)`** / **`(Bedrock EU)`** / **`(Bedrock GLOBAL)`** suffix for the inference profile. Press **Ctrl+T** with a Bedrock model highlighted to run the deep 6-step probe right inside the picker.
 - **`/bedrock test`** runs the probe from the chat surface and prints a per-step pass/fail report.
 - **`/bedrock fix`** runs the probe and turns each failure into a numbered copy-paste command (set region, `aws sso login`, open the model-access console, etc.). Use this when something's broken and you want the shortest path back.
 - **`/bedrock config`** shows the active settings (auth mode, AWS profile, region, the path to `config.toml`) and an example `[models.providers.bedrock_converse]` block you can paste in.
@@ -151,26 +176,28 @@ Run `bog-agents test-bedrock` (or `/bedrock fix` in the TUI) — the
 output points you at the right fix for every common failure. Below
 is the same recipe in narrative form.
 
-### `AccessDeniedException` on a Claude 4.x model
+### `AccessDeniedException` on a Claude model
 
-You either don't have model access, or you used the bare id instead
-of the inference profile.
+You either don't have access to that model (access is per model, so a
+newer version can be refused while an older one works), or you used the
+bare id instead of the inference profile.
 
 ```bash
 # Check the model-access console:
 #   https://console.aws.amazon.com/bedrock/  →  Model access
 # Then switch the id in /model:
-/model bedrock_converse:us.anthropic.claude-opus-4-7
+/model bedrock_converse:us.anthropic.claude-sonnet-5-6
 ```
 
 ### `ValidationException` — invalid model identifier
 
-Almost always wrong region or wrong prefix. The probe step
+Almost always wrong region or wrong prefix (an `apac.` Claude id, for
+example: Claude has no such profile). The probe step
 **ListModels** prints the model ids your account can actually
 invoke in the current region.
 
 ```bash
-bog-agents test-bedrock --model us.anthropic.claude-opus-4-7
+bog-agents test-bedrock --model us.anthropic.claude-sonnet-5-6
 ```
 
 ### `ExpiredTokenException` — SSO refresh
