@@ -283,3 +283,44 @@ def test_importing_the_headless_path_does_not_load_the_anthropic_sdk() -> None:
 
     assert result.returncode == 0, result.stderr
     assert "LOADED []" in result.stdout, io.StringIO(result.stdout).read()
+
+
+def test_importing_the_headless_path_does_not_load_textual() -> None:
+    """A fresh interpreter: `-p` / `-n` never draw a TUI, so they must not pay for importing one."""
+    import subprocess
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys\n"
+            "import bog_agents_cli.non_interactive, bog_agents_cli.local_session, bog_agents_cli.agent\n"
+            "print('LOADED', sorted(m for m in ('textual', 'bog_agents_cli.textual_adapter') if m in sys.modules))\n",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "LOADED []" in result.stdout, io.StringIO(result.stdout).read()
+
+
+def test_the_adapter_still_offers_the_names_that_moved_out_of_it() -> None:
+    """`textual_adapter` was their home; imports and patches written against it keep working."""
+    from bog_agents_cli import git_branch, session_stats, textual_adapter
+
+    for name in (
+        "ModelStats",
+        "SessionStats",
+        "format_token_count",
+        "print_usage_table",
+    ):
+        assert getattr(textual_adapter, name) is getattr(session_stats, name)
+    for name in (
+        "_get_git_branch",
+        "_invalidate_git_branch_cache",
+        "_git_branch_cache",
+    ):
+        assert getattr(textual_adapter, name) is getattr(git_branch, name)

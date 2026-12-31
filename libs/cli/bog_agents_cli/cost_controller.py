@@ -35,7 +35,7 @@ from bog_agents.spend_ledger import (
 from bog_agents_cli.config_manifest import resolve_option
 
 if TYPE_CHECKING:
-    from bog_agents_cli.textual_adapter import SessionStats
+    from bog_agents_cli.session_stats import SessionStats
 
 logger = logging.getLogger(__name__)
 
@@ -416,7 +416,7 @@ def handle_cost_subcommand(app: Any, command: str) -> str | None:  # noqa: ANN40
 def render_tokens_report(app: Any, conv_tokens: int | None) -> str:  # noqa: ANN401 - the App
     """Render the `/tokens` (`/cost`) report: context usage, session spend, budget, ceiling."""
     from bog_agents_cli.config import settings
-    from bog_agents_cli.textual_adapter import format_token_count
+    from bog_agents_cli.session_stats import format_token_count
 
     tracker = getattr(app, "_token_tracker", None)
     model_name = settings.model_name
