@@ -50,13 +50,12 @@ used throughout `model_config.py`. `bedrock` covers both the `bedrock` and
 """
 
 LEGACY_EFFORT_LEVELS: tuple[str, ...] = ("low", "medium", "high", "max")
-"""Fallback `/effort` vocabulary for models with no native reasoning knob.
+"""The `/effort` vocabulary while the active model has no reasoning control.
 
-These map to `{temperature}` presets in `configurable_model.py`. They never cap
-`max_tokens`: capping output was a truncation hack (RD-1 / v4) that cut off a
-model mid-response — including operator-routed `easy`-tier turns at 1024 tokens.
-A non-reasoning model is left at its natural output length; only its sampling
-temperature is nudged by effort.
+Nothing is sent to such a model for any of these: effort is neither an output
+cap (RD-1 / v4) nor a sampling temperature. The level is still accepted and
+kept, so it applies when the session moves to a model that has a control
+(`/model`, operator routing).
 """
 
 EFFORT_DESCRIPTIONS: dict[str, str] = {
@@ -621,9 +620,9 @@ def effort_levels_for_model(model_spec: str | None) -> tuple[str, ...]:
     """Return the `/effort` vocabulary valid for `model_spec`.
 
     For a reasoning model this is its native supported set; for any other
-    model it is the legacy `low/medium/high/max` preset vocabulary (which
-    `configurable_model` translates to a `{temperature}` preset). This is
-    the set the `/effort` command validates a requested level against.
+    model it is `low/medium/high/max`, which is kept for a later model and
+    sends nothing to this one. This is the set the `/effort` command
+    validates a requested level against.
 
     Args:
         model_spec: `provider:model` spec for the active model.
@@ -656,8 +655,8 @@ def render_effort_status(model_spec: str | None, current: str) -> str:
         lines.append(f"Native reasoning levels for this model{suffix}:")
     else:
         lines.append(
-            "This model has no native reasoning control; levels map to "
-            "token/temperature presets:"
+            "This model has no reasoning control, so the effort level is not "
+            "sent to it. The level is kept for a model that has one:"
         )
     lines.extend(
         f"  {level} - {EFFORT_DESCRIPTIONS.get(level, '')}".rstrip() for level in levels
@@ -665,3 +664,27 @@ def render_effort_status(model_spec: str | None, current: str) -> str:
     lines.append("")
     lines.append(f"Usage: /effort {'|'.join(levels)}")
     return "\n".join(lines)
+
+
+def effort_confirmation(model_spec: str | None, level: str) -> str:
+    """Return the message shown after `/effort <level>` changes the level.
+
+    Args:
+        model_spec: `provider:model` spec for the active model.
+        level: The level just selected.
+
+    Returns:
+        One line that says what the level does, or that the active model has
+        no reasoning control and is sent nothing.
+    """
+    if not supported_efforts_for_model(model_spec):
+        return (
+            f"Effort set to {level}. The active model has no reasoning control, "
+            "so nothing is sent to it; the level applies when you switch to a "
+            "model that has one."
+        )
+    blurb = EFFORT_DESCRIPTIONS.get(level, "")
+    return (
+        f"Effort set to {level}. {blurb} "
+        "The new reasoning effort applies on the next agent turn."
+    )

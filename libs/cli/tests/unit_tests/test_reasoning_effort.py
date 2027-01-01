@@ -12,6 +12,7 @@ from bog_agents_cli.reasoning_effort import (
     OPENAI_56_EFFORTS,
     OPENAI_EFFORTS,
     default_effort_for_model,
+    effort_confirmation,
     effort_levels_for_model,
     model_params_for_effort,
     render_effort_status,
@@ -413,11 +414,27 @@ class TestRenderEffortStatus:
         assert "xhigh" in text
         assert "Usage: /effort low|medium|high|xhigh|max" in text
 
-    def test_non_reasoning_model_notes_preset_fallback(self) -> None:
+    def test_model_without_a_control_is_told_nothing_is_sent(self) -> None:
         text = render_effort_status("openai:gpt-4o", "medium")
         assert "Current effort: medium" in text
-        assert "no native reasoning control" in text
+        assert "no reasoning control" in text
+        assert "not sent" in text
+        assert "temperature" not in text
         assert "Usage: /effort low|medium|high|max" in text
+
+
+class TestEffortConfirmation:
+    def test_reasoning_model(self) -> None:
+        text = effort_confirmation("anthropic:claude-opus-4-8", "xhigh")
+        assert text.startswith("Effort set to xhigh.")
+        assert "applies on the next agent turn" in text
+
+    @pytest.mark.parametrize("spec", ["ollama:qwen3-coder:30b", "openai:gpt-4o", None])
+    def test_model_without_a_control(self, spec: str | None) -> None:
+        text = effort_confirmation(spec, "low")
+        assert text.startswith("Effort set to low.")
+        assert "nothing is sent" in text
+        assert "applies on the next agent turn" not in text
 
 
 def test_provider_config_vocab_matches_at_import() -> None:

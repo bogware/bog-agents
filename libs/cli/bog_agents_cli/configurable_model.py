@@ -26,7 +26,6 @@ from typing_extensions import TypedDict
 
 from bog_agents_cli.reasoning_effort import (
     model_params_for_effort,
-    supported_efforts_for_model,
 )
 
 if TYPE_CHECKING:
@@ -117,23 +116,6 @@ _ANTHROPIC_ONLY_SETTINGS: set[str] = {"cache_control"}
 """Keys injected by Anthropic-specific middleware (e.g.
 `AnthropicPromptCachingMiddleware`) that are not accepted by other providers and
 must be stripped on cross-provider swap."""
-
-_EFFORT_LEVEL_SETTINGS: dict[str, dict[str, Any]] = {
-    "low": {"temperature": 0.3},
-    "medium": {"temperature": 0.5},
-    "high": {"temperature": 0.7},
-    "max": {"temperature": 1.0},
-}
-"""Legacy `{temperature}` presets for effort levels.
-
-Applied **only** as a fallback for models with no native reasoning knob (see
-`reasoning_effort.supported_efforts_for_model`). These deliberately no longer
-set `max_tokens`: capping output was a truncation hack (RD-1 / v4) that cut a
-model off mid-response — worst on operator-routed `easy`-tier turns (effort
-`low` → 1024 tokens) and on Bedrock/Haiku models the native registry doesn't
-recognize. Reasoning models get native params via `model_params_for_effort`;
-non-reasoning models are left at their natural output length and only nudged on
-temperature."""
 
 _OLLAMA_SETTING_ALIASES: dict[str, str] = {
     "max_tokens": "num_predict",
@@ -276,10 +258,12 @@ def _effort_settings_for(
     """Translate an effort level into model settings for the active model.
 
     Prefers the runtime override spec (already a `provider:model` string) and
-    otherwise derives the spec from the resolved model instance. Reasoning
-    models get their provider's native reasoning params; only models with no
-    native reasoning knob fall back to the `{temperature}` presets (no output
-    cap).
+    otherwise derives the spec from the resolved model instance. A model with
+    a reasoning control gets its provider's native params. A model without one
+    gets nothing: effort is not a sampling setting, and the TUI sends a level
+    on every turn, so a `temperature` here would override the one the user
+    configured (an Ollama Modelfile, a provider block) and make the TUI sample
+    differently from a headless run, which sends no effort.
 
     Args:
         override_spec: `provider:model` spec from `CLIContext.model`, if any.
@@ -288,20 +272,11 @@ def _effort_settings_for(
 
     Returns:
         Model settings to merge for this effort, or an empty dict when the
-        model supports the reasoning knob but not this specific level (leave it
-        at the model default rather than cap it).
+        model has no reasoning control or does not accept this level (it is
+        left at its own default).
     """
     spec = override_spec or _spec_from_resolved_model(resolved_model)
-    native = model_params_for_effort(spec, effort_level)
-    if native is not None:
-        return native
-    # `native is None` means either a non-reasoning model or a reasoning model
-    # that does not accept this specific level. Only apply the truncating
-    # legacy preset for a genuinely non-reasoning model — never cap a reasoning
-    # model's output.
-    if supported_efforts_for_model(spec):
-        return {}
-    return _EFFORT_LEVEL_SETTINGS.get(effort_level, {})
+    return model_params_for_effort(spec, effort_level) or {}
 
 
 def _apply_overrides(request: ModelRequest) -> ModelRequest:

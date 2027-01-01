@@ -155,11 +155,9 @@ class TestRuntimeWorkflowControls:
             request, lambda r: (captured.append(r), _make_response())[1]
         )
 
-        # Non-introspectable mock => non-reasoning fallback: temperature only,
-        # never an output cap (RD-1 / v4).
-        assert "max_tokens" not in captured[0].model_settings
-        assert captured[0].model_settings["temperature"] == 1.0
-        assert captured[0].model_settings["top_p"] == 0.9
+        # A model the effort table cannot classify is sent nothing for effort:
+        # no output cap (RD-1 / v4) and no temperature.
+        assert captured[0].model_settings == {"top_p": 0.9}
 
     def test_model_params_override_effort_defaults(self) -> None:
         request = _make_request(
@@ -211,17 +209,17 @@ class TestRuntimeWorkflowControls:
 
         assert "Follow the review workflow." in _system_text(captured[0])
 
-    def test_effort_level_leaves_ollama_output_uncapped(self) -> None:
-        # RD-1 / v4: effort no longer sets num_predict/max_tokens on a
-        # non-reasoning model; only temperature is nudged (and moved onto the
-        # ChatOllama instance). The max_tokens->num_predict aliasing itself is
-        # still covered by test_ollama_model_params_normalize_max_tokens.
+    @pytest.mark.parametrize("level", ["low", "medium", "high", "max"])
+    def test_effort_sends_a_local_model_nothing(self, level: str) -> None:
+        """It used to set `temperature` (0.7 at the TUI's default level).
+
+        That replaced the temperature configured for the model on every TUI
+        turn, and a headless run, which sends no effort, sampled differently.
+        """
         ollama_mod = pytest.importorskip("langchain_ollama")
 
-        request = _make_request(
-            ollama_mod.ChatOllama(model="deepseek-coder:6.7b"),
-            context=CLIContext(effort_level="high"),
-        )
+        model = ollama_mod.ChatOllama(model="deepseek-coder:6.7b", temperature=0.15)
+        request = _make_request(model, context=CLIContext(effort_level=level))
         captured: list[ModelRequest] = []
 
         _mw.wrap_model_call(
@@ -229,7 +227,8 @@ class TestRuntimeWorkflowControls:
         )
 
         assert captured[0].model_settings == {}
-        assert captured[0].model.temperature == 0.7  # ty: ignore[unresolved-attribute]
+        assert captured[0].model is model
+        assert captured[0].model.temperature == 0.15  # ty: ignore[unresolved-attribute]
 
 
 class TestNativeReasoningEffort:
@@ -285,9 +284,8 @@ class TestNativeReasoningEffort:
         assert "output_config" not in settings
         assert settings["top_p"] == 0.9
 
-    def test_non_reasoning_model_gets_temperature_preset_no_cap(self) -> None:
-        # A non-reasoning model gets the legacy preset — but temperature only,
-        # never a max_tokens cap that would truncate its output (RD-1 / v4).
+    def test_non_reasoning_model_gets_no_cap_and_no_temperature(self) -> None:
+        # Effort is neither an output cap (RD-1 / v4) nor a sampling setting.
         request = _make_request(
             _make_model("gpt-4o"),
             context=CLIContext(model="openai:gpt-4o", effort_level="low"),
@@ -297,9 +295,7 @@ class TestNativeReasoningEffort:
             request, lambda r: (captured.append(r), _make_response())[1]
         )
 
-        settings = captured[0].model_settings
-        assert "max_tokens" not in settings
-        assert settings["temperature"] == 0.3
+        assert captured[0].model_settings == {}
 
 
 class TestModelSwap:
