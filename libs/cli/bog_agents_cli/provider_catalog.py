@@ -612,22 +612,33 @@ def _detect_family_and_vendor(model_name: str) -> tuple[str, str]:
 
 
 def supports_native_thinking(model_name: str) -> bool:
-    """Return whether a bare model name supports native extended-thinking APIs.
+    """Return whether a bare model name has thinking of its own.
 
-    Mirrors the detection in ``bog_agents.middleware.thinking`` so the CLI
-    can show a 'thinking-capable' marker without importing the SDK middleware.
+    Mirrors `bog_agents.middleware.thinking._model_supports_native_thinking`
+    so the CLI can show a 'thinking-capable' marker without importing the SDK
+    middleware; a test compares the two over the catalog. False means `/think`
+    falls back to a chain-of-thought prompt.
     """
     name = model_name.lower()
-    if "claude-3-7" in name or "claude-3.7" in name:
+    if "claude" in name:
+        if "claude-3-7" in name or "claude-3.7" in name:
+            return True
+        m = _CLAUDE_NAME_RE.search(name)
+        if m is None:
+            return False
+        family = m.group(1).lower()
+        version = (int(m.group(2)), int(m.group(3) or 0))
+        if family in {"fable", "mythos"}:
+            return True
+        return version >= ((4, 5) if family == "haiku" else (4, 0))
+    bare = name.removeprefix("models/")
+    if bare.startswith(("gemini-2.5", "gemini-2-5", "gemini-3")):
         return True
-    if "claude-sonnet-4" in name or "claude-opus-4" in name or "claude-haiku-4" in name:
+    # OpenAI o-series, and GPT-5 and later, are reasoning models.
+    if name.startswith(("o1", "o3", "o4")):
         return True
-    if "gemini-2.5" in name or "gemini-2-5" in name:
-        return True
-    if "gemini-3" in name:
-        return True
-    # OpenAI o-series reasoning models.
-    return name.startswith(("o1", "o3", "o4"))
+    gpt = re.match(r"gpt-(\d+)", name)
+    return gpt is not None and int(gpt.group(1)) >= 5
 
 
 def _humanize_claude(bare: str) -> str:

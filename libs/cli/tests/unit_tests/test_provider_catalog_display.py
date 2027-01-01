@@ -80,8 +80,9 @@ class TestDeriveModelDisplay:
     def test_gpt(self) -> None:
         d = derive_model_display("openai", "gpt-5.4-mini")
         assert d.display_name == "GPT-5.4 Mini"
-        # GPT family is not native-thinking; o-series is.
-        assert d.supports_thinking is False
+        # GPT-5 and later are reasoning models, like the o-series.
+        assert d.supports_thinking is True
+        assert derive_model_display("openai", "gpt-4o").supports_thinking is False
 
     def test_o_series_supports_thinking(self) -> None:
         d = derive_model_display("openai", "o1-mini")
@@ -170,6 +171,10 @@ class TestSupportsNativeThinking:
             "o1",
             "o3-mini",
             "o4",
+            "gpt-5.4",
+            "gpt-6.2-sol",
+            "claude-sonnet-5-6",
+            "claude-fable-5-2",
         ],
     )
     def test_thinking_supported(self, model: str) -> None:
@@ -180,7 +185,7 @@ class TestSupportsNativeThinking:
         [
             "claude-3-5-sonnet-20240620",
             "gpt-4o",
-            "gpt-5.4",
+            "gpt-4.1",
             "gemini-1.5-pro",
             "llama-3.3-70b",
             "qwen3:4b",
@@ -294,3 +299,44 @@ class TestModelDisplayDataclass:
         with pytest.raises(AttributeError):
             # frozen dataclass — write attempts must raise
             d.display_name = "tampered"  # type: ignore[misc]
+
+
+class TestThinkingMarkerMatchesTheSdk:
+    """`supports_native_thinking` is a copy of the SDK's rule; keep them equal."""
+
+    _EXTRA = (
+        "claude-3-7-sonnet-20250219",
+        "claude-3-5-sonnet-20241022",
+        "claude-opus-4-1-20250805",
+        "claude-sonnet-4-20250514",
+        "claude-haiku-4-5-20251001",
+        "us.anthropic.claude-opus-4-8",
+        "gpt-4o",
+        "gpt-4.1",
+        "o3-mini",
+        "gemini-2.5-pro",
+        "models/gemini-3-flash",
+        "llama3",
+        "qwen3-coder:30b",
+        "",
+    )
+
+    def test_same_answer_for_every_catalog_model(self) -> None:
+        from bog_agents.middleware.thinking import _model_supports_native_thinking
+
+        from bog_agents_cli.provider_catalog import supports_native_thinking
+
+        names = [m for models in DEFAULT_MODEL_CANDIDATES.values() for m in models]
+        for name in (*names, *self._EXTRA):
+            assert supports_native_thinking(name) is _model_supports_native_thinking(
+                name
+            ), name
+
+    @pytest.mark.parametrize(
+        "name",
+        ["claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2", "gpt-6.2-sol"],
+    )
+    def test_current_models_are_thinking_capable(self, name: str) -> None:
+        from bog_agents_cli.provider_catalog import supports_native_thinking
+
+        assert supports_native_thinking(name) is True

@@ -277,6 +277,29 @@ class TestModelParamsTranslation:
         assert params["output_config"] == {"effort": "high"}
         assert params["thinking"] == {"type": "adaptive", "display": "summarized"}
 
+    def test_opus_4_5_is_sent_effort_without_adaptive_thinking(self) -> None:
+        """It answers adaptive thinking with a 400, which failed every TUI turn."""
+        assert model_params_for_effort("anthropic:claude-opus-4-5", "high") == {
+            "output_config": {"effort": "high"}
+        }
+        assert model_params_for_effort("anthropic:claude-opus-4-5-20251101", "low") == {
+            "output_config": {"effort": "low"}
+        }
+        assert model_params_for_effort(
+            "bedrock_converse:us.anthropic.claude-opus-4-5-20251101-v1:0", "medium"
+        ) == {
+            "additional_model_request_fields": {"output_config": {"effort": "medium"}}
+        }
+
+    @pytest.mark.parametrize(
+        "model",
+        ["claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-8", "claude-haiku-5-5"],
+    )
+    def test_later_models_keep_adaptive_thinking(self, model: str) -> None:
+        params = model_params_for_effort(f"anthropic:{model}", "high")
+        assert params is not None
+        assert params["thinking"] == {"type": "adaptive", "display": "summarized"}
+
     def test_openai_uses_reasoning_effort(self) -> None:
         params = model_params_for_effort("openai:gpt-5.6", "high")
         assert params == {"reasoning": {"effort": "high", "summary": "auto"}}

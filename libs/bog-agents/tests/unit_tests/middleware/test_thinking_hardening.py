@@ -17,12 +17,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from bog_agents.middleware.thinking import (
     ThinkingMiddleware,
     _detect_provider,
     _model_supports_native_thinking,
+    _thinking_mode,
 )
 
 try:
@@ -77,15 +79,16 @@ class _BedrockClaudeModel:
 
     _llm_type = "fake-bedrock"
 
-    def __init__(self) -> None:
+    def __init__(self, model_name: str = "us.anthropic.claude-opus-4-7") -> None:
         self.bound_kwargs: dict[str, Any] | None = None
+        self._model_name = model_name
 
     def _get_ls_params(self, **_kwargs: Any) -> dict[str, str]:
-        return {"ls_provider": "bedrock_converse", "ls_model_name": "us.anthropic.claude-opus-4-7"}
+        return {"ls_provider": "bedrock_converse", "ls_model_name": self._model_name}
 
     def model_dump(self) -> dict[str, Any]:
         # get_model_identifier reads model_name / model from the dump.
-        return {"model_name": "us.anthropic.claude-opus-4-7"}
+        return {"model_name": self._model_name}
 
     def bind(self, **kwargs: Any) -> _BedrockClaudeModel:
         self.bound_kwargs = kwargs
@@ -118,8 +121,92 @@ def test_bedrock_claude_binds_native_thinking_params() -> None:
     bound = seen.model
     assert isinstance(bound, _BedrockClaudeModel)
     assert bound.bound_kwargs is not None, "native thinking params were not bound"
-    assert bound.bound_kwargs["thinking"] == {"type": "enabled", "budget_tokens": 12_345}
+    # Opus 4.7 rejects a token budget; it is adaptive.
+    assert bound.bound_kwargs["thinking"] == {"type": "adaptive", "display": "summarized"}
     # System prompt must be untouched (we did NOT fall through to the CoT
     # fallback for a model that supports native thinking).
     sm = seen.system_message
     assert sm is not None and sm.content == "base system prompt"
+
+
+# ---------------------------------------------------------------------------
+# What each model is sent when thinking is on
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("model_name", "mode"),
+    [
+        # Adaptive: Claude 4.6 and later. Opus 4.8 answered a token budget with
+        # `"thinking.type.enabled" is not supported for this model` (2026-12-31).
+        ("claude-opus-4-8", "adaptive"),
+        ("claude-opus-4-7", "adaptive"),
+        ("claude-opus-4-6", "adaptive"),
+        ("claude-sonnet-4-6", "adaptive"),
+        ("claude-sonnet-5", "adaptive"),
+        ("claude-sonnet-5-6", "adaptive"),
+        ("claude-opus-5-6", "adaptive"),
+        ("claude-haiku-5-5", "adaptive"),
+        ("claude-fable-5-2", "adaptive"),
+        ("us.anthropic.claude-sonnet-5-6", "adaptive"),
+        # Budget: earlier Claude. Opus 4.5 answered adaptive thinking with
+        # `adaptive thinking is not supported on this model`.
+        ("claude-opus-4-5", "budget"),
+        ("claude-opus-4-5-20251101", "budget"),
+        ("claude-opus-4-1-20250805", "budget"),
+        ("claude-opus-4-20250514", "budget"),
+        ("claude-sonnet-4-5-20250929", "budget"),
+        ("claude-sonnet-4-20250514", "budget"),
+        ("claude-haiku-4-5", "budget"),
+        ("us.anthropic.claude-haiku-4-5-20251001-v1:0", "budget"),
+        ("claude-3-7-sonnet-20250219", "budget"),
+        ("gemini-2.5-pro", "budget"),
+        # Reasoning models that take no switch from here.
+        ("gpt-5.4-mini", "builtin"),
+        ("gpt-6.2-sol", "builtin"),
+        ("gemini-3-pro", "builtin"),
+        ("models/gemini-3-flash", "builtin"),
+        ("o3-mini", "effort"),
+        # No thinking of their own.
+        ("claude-3-5-sonnet-20241022", "none"),
+        ("gpt-4o", "none"),
+        ("qwen3-coder:30b", "none"),
+        ("", "none"),
+    ],
+)
+def test_thinking_mode(model_name: str, mode: str) -> None:
+    assert _thinking_mode(model_name) == mode
+    assert _model_supports_native_thinking(model_name) is (mode != "none")
+
+
+def _run(model_name: str, *, budget: int = 5_000) -> tuple[_BedrockClaudeModel, ModelRequest]:
+    model = _BedrockClaudeModel(model_name)
+    ThinkingMiddleware(enabled=True, budget_tokens=budget).wrap_model_call(_make_request(model), _capture)
+    return model, _capture.last_request  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("model_name", ["claude-opus-4-8", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2"])
+def test_a_current_claude_is_sent_adaptive_thinking_and_no_budget(model_name: str) -> None:
+    model, seen = _run(model_name)
+    assert model.bound_kwargs == {"thinking": {"type": "adaptive", "display": "summarized"}}
+    assert seen.system_message.content == "base system prompt"
+
+
+@pytest.mark.parametrize("model_name", ["claude-haiku-4-5", "claude-opus-4-5", "claude-sonnet-4-5-20250929"])
+def test_an_earlier_claude_is_sent_a_budget(model_name: str) -> None:
+    model, _seen = _run(model_name, budget=5_000)
+    assert model.bound_kwargs == {"thinking": {"type": "enabled", "budget_tokens": 5_000}}
+
+
+@pytest.mark.parametrize("model_name", ["gpt-6.2-sol", "gpt-5.4", "gemini-3-pro"])
+def test_a_reasoning_model_gets_neither_a_parameter_nor_the_prompt(model_name: str) -> None:
+    """It used to get "think step by step in a <thinking> block" added to its prompt."""
+    model, seen = _run(model_name)
+    assert model.bound_kwargs is None
+    assert seen.system_message.content == "base system prompt"
+
+
+def test_a_model_without_thinking_still_gets_the_prompt() -> None:
+    model, seen = _run("gpt-4o")
+    assert model.bound_kwargs is None
+    assert "step-by-step" in str(seen.system_message.content)

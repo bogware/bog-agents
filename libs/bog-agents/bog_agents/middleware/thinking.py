@@ -6,22 +6,29 @@ better results on complex architectural, debugging, and planning tasks.
 
 Supported providers
 -------------------
-- **Anthropic** (claude-3-7-sonnet-20250219+, claude-opus-4-7+):
-  Uses ``thinking={"type": "enabled", "budget_tokens": N}`` in the API call.
-- **Google Gemini** (gemini-2.5-pro and later):
+- **Anthropic, Claude 4.6 and later** (Opus 4.6+, Sonnet 4.6+, Haiku 5.5,
+  Fable): ``thinking={"type": "adaptive"}``. These models reject a token
+  budget (Opus 4.7 and later with a 400), and the model decides how much to
+  think; depth is set with the effort level, not here.
+- **Anthropic, earlier** (Claude 3.7, Opus 4.0 to 4.5, Sonnet 4.0 and 4.5,
+  Haiku 4.5): ``thinking={"type": "enabled", "budget_tokens": N}``. These
+  reject adaptive thinking.
+- **Google Gemini 2.5**:
   Uses ``generation_config={"thinking_config": {"thinking_budget": N}}``.
 - **OpenAI o-series** (o1, o3, o4-mini):
   Uses ``reasoning_effort="high"`` (models already think internally).
+- **Models that reason on their own** (GPT-5 and later, Gemini 3): nothing is
+  sent; their depth is the effort level.
 - **Fallback**: Injects a "think step by step" system-prompt instruction for
-  models that don't support native thinking APIs.
+  models with no thinking of their own.
 
 Usage::
 
     from bog_agents.middleware.thinking import ThinkingMiddleware
 
     agent = create_agent(
-        model="claude-opus-4-7",
-        middleware=[ThinkingMiddleware(enabled=True, budget_tokens=10000)],
+        model="claude-sonnet-5-6",
+        middleware=[ThinkingMiddleware(enabled=True)],
     )
 
 Toggle at runtime via the ``/think`` CLI command::
@@ -37,9 +44,10 @@ that the CLI can call after creation to change state mid-session.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from langchain.agents.middleware.types import (
     AgentMiddleware,
@@ -99,27 +107,97 @@ def _detect_provider(model_name: str) -> str:
     return "unknown"
 
 
+ThinkingMode = Literal["adaptive", "budget", "effort", "builtin", "none"]
+"""How thinking is switched on for a model.
+
+- `adaptive`: `thinking={"type": "adaptive"}` (Claude 4.6 and later).
+- `budget`: a token budget (earlier Claude, Gemini 2.5).
+- `effort`: `reasoning_effort="high"` (OpenAI o-series).
+- `builtin`: the model reasons on its own and takes no switch from here.
+- `none`: no thinking of its own; the chain-of-thought prompt is used.
+"""
+
+_ADAPTIVE_THINKING: dict[str, Any] = {"type": "adaptive", "display": "summarized"}
+"""What an adaptive-thinking Claude is sent.
+
+`display` is `summarized` because from Opus 4.7 on the default is `omitted`,
+which returns empty thinking blocks: a user who turned thinking on would see
+nothing. Kept identical to what the CLI's effort setting sends for the same
+models, so the two never disagree on a request that carries both.
+"""
+
+_CLAUDE_VERSION_RE = re.compile(r"claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2})(?!\d))?")
+"""Family and version of a Claude 4-or-later id; a date suffix is not a minor version."""
+
+_OPENAI_GPT_VERSION_RE = re.compile(r"^gpt-(\d+)")
+
+
+def _claude_thinking_mode(name: str) -> ThinkingMode:
+    """Return how a Claude model takes thinking.
+
+    Checked against the Anthropic API on 2026-12-31: Opus 4.8 answers a token
+    budget with `"thinking.type.enabled" is not supported for this model`, and
+    Opus 4.5 answers adaptive thinking with `adaptive thinking is not
+    supported on this model`.
+    """
+    if "claude-3-7" in name or "claude-3.7" in name:
+        return "budget"
+    match = _CLAUDE_VERSION_RE.search(name)
+    if match is None:
+        return "none"
+    family = match.group(1)
+    version = (int(match.group(2)), int(match.group(3) or 0))
+    if family in {"fable", "mythos"}:
+        return "adaptive"
+    if family == "haiku":
+        # Haiku 4.5 takes a budget; Haiku 5.5 is adaptive.
+        if version >= (5, 0):
+            return "adaptive"
+        return "budget" if version >= (4, 5) else "none"
+    if version >= (4, 6):
+        return "adaptive"
+    return "budget" if version >= (4, 0) else "none"
+
+
+def _thinking_mode(model_name: str) -> ThinkingMode:
+    """Return how thinking is switched on for `model_name`.
+
+    Args:
+        model_name: Model identifier string, with or without a Bedrock prefix.
+
+    Returns:
+        The mode; `none` for a model with no thinking of its own.
+    """
+    name = model_name.lower()
+    provider = _detect_provider(name)
+    if provider == "anthropic":
+        return _claude_thinking_mode(name)
+    if provider == "google":
+        bare = name.removeprefix("models/")
+        if bare.startswith(("gemini-2.5", "gemini-2-5")):
+            return "budget"
+        return "builtin" if bare.startswith("gemini-3") else "none"
+    if provider == "openai":
+        # OpenAI o-series think internally (we just set reasoning_effort).
+        if name.startswith(("o1", "o3", "o4")):
+            return "effort"
+        match = _OPENAI_GPT_VERSION_RE.match(name)
+        # GPT-5 and later are reasoning models; telling one to "think step by
+        # step in a <thinking> block" only adds tokens.
+        return "builtin" if match and int(match.group(1)) >= 5 else "none"
+    return "none"
+
+
 def _model_supports_native_thinking(model_name: str) -> bool:
-    """Return True if the model supports the native thinking/reasoning API.
+    """Return True if the model has thinking of its own.
 
     Args:
         model_name: Model identifier string.
 
     Returns:
-        True if native thinking is supported.
+        False only for a model that gets the chain-of-thought prompt instead.
     """
-    name = model_name.lower()
-    # Anthropic: claude-3-7-sonnet and later, claude-opus-4+
-    if "claude-3-7" in name or "claude-3.7" in name:
-        return True
-    if "claude-sonnet-4" in name or "claude-opus-4" in name or "claude-haiku-4" in name:
-        return True
-    if "gemini-2.5" in name or "gemini-2-5" in name:
-        return True
-    # OpenAI o-series think internally (we just set reasoning_effort)
-    if name.startswith(("o1", "o3", "o4")):
-        return True
-    return False
+    return _thinking_mode(model_name) != "none"
 
 
 # ---------------------------------------------------------------------------
@@ -282,18 +360,22 @@ class ThinkingMiddleware(AgentMiddleware[ThinkingState, ContextT, ResponseT]):
             Model with thinking parameters bound, or original model.
         """
         provider = _detect_provider(model_name)
+        mode = _thinking_mode(model_name)
         budget = budget_tokens or self._config.budget_tokens
 
         try:
-            if provider == "anthropic":
+            if mode == "adaptive":
+                return model.bind(thinking=dict(_ADAPTIVE_THINKING))
+            if mode == "budget" and provider == "anthropic":
                 return model.bind(thinking={"type": "enabled", "budget_tokens": budget})
-            if provider == "google":
+            if mode == "budget" and provider == "google":
                 return model.bind(generation_config={"thinking_config": {"thinking_budget": budget, "include_thoughts": True}})
-            if provider == "openai":
+            if mode == "effort":
                 # o-series models use reasoning_effort
                 return model.bind(reasoning_effort="high")
         except Exception as exc:
             logger.debug("Failed to bind thinking params to model: %s", exc)
+        # `builtin`: the model reasons without a switch from here.
         return model
 
     def _get_model_name(self, request: ModelRequest) -> str:

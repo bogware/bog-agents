@@ -79,8 +79,8 @@ class ReasoningProviderConfig(NamedTuple):
     default_effort: Callable[[str], EffortLabel | None]
     """Return the provider default effort for a lowercased model name, if known."""
 
-    model_params: Callable[[str], dict[str, Any]]
-    """Translate an effort label into provider-specific model params."""
+    model_params: Callable[[str, str], dict[str, Any]]
+    """Translate an effort label into provider-specific params for a lowercased model name."""
 
 
 OPENAI_EFFORTS: tuple[EffortLabel, ...] = ("none", "low", "medium", "high", "xhigh")
@@ -242,7 +242,7 @@ def _openai_default_effort(model: str) -> EffortLabel | None:
     return "medium" if version >= (5, 5) else "none"
 
 
-def _openai_model_params(effort: str) -> dict[str, Any]:
+def _openai_model_params(effort: str, _model: str = "") -> dict[str, Any]:
     """Return OpenAI reasoning params for an effort label."""
     if effort == "none":
         return {"reasoning": {"effort": "none"}}
@@ -311,8 +311,19 @@ def _anthropic_default_effort(model: str) -> EffortLabel | None:
     return "high"
 
 
-def _anthropic_model_params(effort: str) -> dict[str, Any]:
-    """Return Anthropic reasoning params for an effort label."""
+def _anthropic_model_params(effort: str, model: str = "") -> dict[str, Any]:
+    """Return Anthropic reasoning params for an effort label.
+
+    Claude Opus 4.5 takes `effort` and rejects adaptive thinking ("adaptive
+    thinking is not supported on this model", seen on 2026-12-31), so it is
+    sent the effort alone. Every later model that takes `effort` is adaptive.
+
+    Args:
+        effort: Effort label the model accepts.
+        model: Lowercased `claude-...` model name.
+    """
+    if _has_version(model, "opus-4-5"):
+        return {"output_config": {"effort": effort}}
     return {
         "thinking": {"type": "adaptive", "display": "summarized"},
         "output_config": {"effort": effort},
@@ -368,7 +379,7 @@ def _bedrock_default_effort(model: str) -> EffortLabel | None:
     return _anthropic_default_effort(normalized)
 
 
-def _bedrock_model_params(effort: str) -> dict[str, Any]:
+def _bedrock_model_params(effort: str, model: str = "") -> dict[str, Any]:
     """Return Bedrock reasoning params for an effort label.
 
     `ChatBedrockConverse` forwards provider-specific fields to the underlying
@@ -376,7 +387,10 @@ def _bedrock_model_params(effort: str) -> dict[str, Any]:
     `thinking` + `output_config.effort` payload the direct Anthropic path uses
     is nested there rather than passed as top-level invocation kwargs.
     """
-    return {"additional_model_request_fields": _anthropic_model_params(effort)}
+    normalized = _normalize_bedrock_anthropic_model(model) or ""
+    return {
+        "additional_model_request_fields": _anthropic_model_params(effort, normalized)
+    }
 
 
 def _google_supported_efforts(_model: str) -> tuple[EffortLabel, ...]:
@@ -393,7 +407,7 @@ def _google_default_effort(model: str) -> EffortLabel | None:
     return None
 
 
-def _google_model_params(effort: str) -> dict[str, Any]:
+def _google_model_params(effort: str, _model: str = "") -> dict[str, Any]:
     """Return Gemini thinking params for an effort label."""
     return {"thinking_level": effort}
 
@@ -418,7 +432,7 @@ def _fireworks_default_effort(model: str) -> EffortLabel | None:
     return None
 
 
-def _fireworks_model_params(effort: str) -> dict[str, Any]:
+def _fireworks_model_params(effort: str, _model: str = "") -> dict[str, Any]:
     """Return Fireworks reasoning params for an effort label."""
     return {"model_kwargs": {"reasoning_effort": effort}}
 
@@ -438,7 +452,7 @@ def _xai_default_effort(model: str) -> EffortLabel | None:
     return "high" if _is_xai_grok_45(model) else None
 
 
-def _xai_model_params(effort: str) -> dict[str, Any]:
+def _xai_model_params(effort: str, _model: str = "") -> dict[str, Any]:
     """Return xAI reasoning params for an effort label."""
     return {"extra_body": {"reasoning_effort": effort}}
 
@@ -600,7 +614,7 @@ def model_params_for_effort(
     config, model = context
     if effort not in config.supported_efforts(model):
         return None
-    return config.model_params(effort)
+    return config.model_params(effort, model)
 
 
 def effort_levels_for_model(model_spec: str | None) -> tuple[str, ...]:
