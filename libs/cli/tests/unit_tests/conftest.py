@@ -98,3 +98,16 @@ def _isolated_bog_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     needs a specific home still wins by setting `BOG_AGENTS_HOME` itself.
     """
     monkeypatch.setenv("BOG_AGENTS_HOME", str(tmp_path / "bog-home"))
+
+
+@pytest.fixture(autouse=True)
+def _no_startup_update_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a mounted app from asking PyPI for the latest release.
+
+    Every `app.run_test()` started the background update check. Where sockets
+    are allowed (the Windows CI cells, a local run) that is a request to PyPI
+    per test, and once PyPI is ahead of the checkout the "Update available"
+    notice it raises fails any test that counts notifications. The update
+    functions themselves are tested directly, with the fetch mocked.
+    """
+    monkeypatch.setenv("BOG_AGENTS_NO_UPDATE_CHECK", "1")

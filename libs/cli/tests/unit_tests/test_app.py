@@ -2339,14 +2339,26 @@ class TestCommandSurfaceEnhancements:
             working_dir="E:/repo",
         )
 
-        with patch(
-            "bog_agents_cli.agent.create_cli_agent",
-            return_value=(mock_graph, MagicMock()),
-        ) as mock_create:
+        # The runner builds the task's model first. Building a real
+        # `openai:` client needs a key in the environment, so this test only
+        # passed when an earlier test in the same worker had left one there.
+        resolved = SimpleNamespace(model=MagicMock())
+        with (
+            patch(
+                "bog_agents_cli.config.create_model", return_value=resolved
+            ) as mock_model,
+            patch(
+                "bog_agents_cli.agent.create_cli_agent",
+                return_value=(mock_graph, MagicMock()),
+            ) as mock_create,
+        ):
             result = await app._build_background_runner()(task)
 
         assert result == {"result": "done"}
+        assert mock_model.call_args is not None
+        assert mock_model.call_args.args[0] == "openai:gpt-5.4"
         assert mock_create.call_args is not None
+        assert mock_create.call_args.kwargs["model"] is resolved.model
         assert mock_create.call_args.kwargs["assistant_id"] == app._assistant_id
         assert mock_create.call_args.kwargs["cwd"] == "E:/repo"
         mock_graph.ainvoke.assert_awaited_once()
