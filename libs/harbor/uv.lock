@@ -277,7 +277,7 @@ wheels = [
 
 [[package]]
 name = "bog-agents"
-version = "0.10.1"
+version = "0.10.2"
 source = { editable = "../bog-agents" }
 dependencies = [
     { name = "anyio" },
@@ -364,7 +364,7 @@ test = [
 
 [[package]]
 name = "bog-agents-cli"
-version = "0.10.1"
+version = "0.10.2"
 source = { directory = "../cli" }
 dependencies = [
     { name = "aiosqlite" },
