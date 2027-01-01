@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.10.3](https://github.com/bogware/bog-agents/compare/bog-agents==0.10.2...bog-agents==0.10.3) (2027-01-01)
+
+
+* **bog-agents:** Synchronize bog-agents-monorepo versions
+
 ## [0.10.2](https://github.com/bogware/bog-agents/compare/bog-agents==0.10.1...bog-agents==0.10.2) (2027-01-01)
 
 

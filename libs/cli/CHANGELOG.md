@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.3](https://github.com/bogware/bog-agents/compare/bog-agents-cli==0.10.2...bog-agents-cli==0.10.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **cli:** stop /effort setting a temperature on models without a reasoning control ([#246](https://github.com/bogware/bog-agents/issues/246)) ([bd74f16](https://github.com/bogware/bog-agents/commit/bd74f16c08b6319efae973ed66f74679c73ecf2c))
+
 ## [0.10.2](https://github.com/bogware/bog-agents/compare/bog-agents-cli==0.10.1...bog-agents-cli==0.10.2) (2027-01-01)
 
 
