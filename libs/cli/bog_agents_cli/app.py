@@ -8080,7 +8080,7 @@ class BogAgentsApp(App):
         await self._mount_message(UserMessage(command))
 
         from bog_agents_cli.reasoning_effort import (
-            EFFORT_DESCRIPTIONS,
+            effort_confirmation,
             effort_levels_for_model,
             render_effort_status,
         )
@@ -8106,13 +8106,7 @@ class BogAgentsApp(App):
             return
 
         self._effort_level = raw_arg
-        blurb = EFFORT_DESCRIPTIONS.get(raw_arg, "")
-        await self._mount_message(
-            AppMessage(
-                f"Effort set to {raw_arg}. {blurb} "
-                "The new reasoning effort applies on the next agent turn."
-            )
-        )
+        await self._mount_message(AppMessage(effort_confirmation(model_spec, raw_arg)))
 
     def _show_effort_selector(self, model_spec: str | None) -> None:
         """Open the reasoning-effort picker modal for the active model.
@@ -8123,19 +8117,15 @@ class BogAgentsApp(App):
         Args:
             model_spec: `provider:model` spec for the active model.
         """
-        from bog_agents_cli.reasoning_effort import EFFORT_DESCRIPTIONS
+        from bog_agents_cli.reasoning_effort import effort_confirmation
         from bog_agents_cli.widgets.effort_selector import EffortSelectorScreen
 
         def handle_result(level: str | None) -> None:
             if level is not None and level != self._effort_level:
                 self._effort_level = level
-                blurb = EFFORT_DESCRIPTIONS.get(level, "")
                 self.call_later(
                     self._mount_message,
-                    AppMessage(
-                        f"Effort set to {level}. {blurb} "
-                        "The new reasoning effort applies on the next agent turn."
-                    ),
+                    AppMessage(effort_confirmation(model_spec, level)),
                 )
             if self._chat_input:
                 self._chat_input.focus_input()

@@ -168,7 +168,7 @@ class EffortSelectorScreen(ModalScreen[str | None]):
             if self._native:
                 subtitle = "Native reasoning levels for this model"
             else:
-                subtitle = "No native reasoning knob — token/temperature presets"
+                subtitle = "No reasoning control on this model: nothing is sent"
             yield Static(subtitle, classes="effort-selector-subtitle")
             with VerticalScroll(classes="effort-list"):
                 for i, level in enumerate(self._levels):
