@@ -223,6 +223,35 @@ def _apply_ollama_runtime_model_updates(
     return cloned_model, remaining_settings
 
 
+def native_model_id(model: object) -> str:
+    """Return the provider's own id of a built chat model, or `""`.
+
+    The SDK's `get_model_identifier` reads `model_name` and `model`.
+    `langchain-aws` names the field `model_id` (`model` is only its alias), so
+    for every Bedrock model the SDK helper returns `None`. Without the id, a
+    session that never ran `/model` had no spec to look effort up with and
+    sent the `temperature` preset instead, and the Bedrock fallback did not
+    know which model had failed.
+
+    Args:
+        model: A built chat model.
+
+    Returns:
+        The stripped identifier, or an empty string when none can be read.
+    """
+    try:
+        found = (get_model_identifier(model) or "").strip()  # ty: ignore[invalid-argument-type]
+    except Exception:
+        found = ""
+    if found:
+        return found
+    for attr in ("model_id", "model"):
+        value = getattr(model, attr, None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
 def _spec_from_resolved_model(model: object) -> str | None:
     """Derive a `provider:model` spec from a resolved chat model instance.
 
@@ -230,7 +259,7 @@ def _spec_from_resolved_model(model: object) -> str | None:
         The `provider:model` spec, or `None` when either half cannot be
         inspected (e.g. a custom model whose `_get_ls_params` is unavailable).
     """
-    identifier = get_model_identifier(model)  # ty: ignore[invalid-argument-type]
+    identifier = native_model_id(model)
     if not identifier:
         return None
     provider = get_model_provider(model)  # ty: ignore[invalid-argument-type]

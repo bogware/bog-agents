@@ -211,20 +211,30 @@ DEFAULT_MODEL_CANDIDATES: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "llama3",
         ),
         "openai": (
+            # Ids `GET /v1/models` returned on 2026-12-31. The mid-priced tier
+            # leads, as Sonnet does for Anthropic (v6 CLI-6): `sol` is priced
+            # like Sonnet, `astra` above it, `terra` and `luna` below.
+            # `gpt-5` (retired) and `gpt-5.2-codex` (never served) are gone;
+            # both returned 404.
+            "gpt-6.2-sol",
+            "gpt-6.3-astra",
+            "gpt-6.1-terra",
+            "gpt-6-luna",
+            "gpt-6.2-astra",
+            "gpt-6.1-sol",
+            "gpt-5.6-sol",
+            "gpt-5.5",
             "gpt-5.4",
             "gpt-5.4-mini",
-            "gpt-5.2-codex",
-            "gpt-5.2",
-            "gpt-5",
+            "gpt-5.3-codex",
         ),
     }
 )
 """Recommended model IDs, ordered from most to least preferred.
 
-Bedrock entries include both base model IDs (``anthropic.claude-...``) and
-their cross-region inference profile counterparts (``us.anthropic.claude-...``).
-Use the regional profile when calling from a US-based region for higher
-quotas; the base IDs work in single-region calls.
+The first entry of a provider is what a first run picks when the provider's
+credential is the only one present, so it is the mid-priced tier where the
+provider has one.
 """
 
 _OPENAI_GPT_5_4_FAMILY: dict[str, dict[str, Any]] = {
@@ -661,15 +671,16 @@ def _humanize_gpt(bare: str) -> str:
         return bare
     major, minor = m.group(1), m.group(2)
     version = f"{major}.{minor}" if minor else major
-    tail = bare[m.end() :].lstrip("-_.")
-    qual = ""
-    if tail:
-        if "mini" in tail.lower():
-            qual = "Mini"
-        elif "nano" in tail.lower():
-            qual = "Nano"
-        elif "codex" in tail.lower():
-            qual = "Codex"
+    # The words after the version name the tier (`gpt-6.2-sol` and
+    # `gpt-6.2-astra` are different models); a dated snapshot's digits do not.
+    rest = bare[m.end() :]
+    # A letter joined to the version is part of it: `gpt-4o` is 'GPT-4o'.
+    joined = re.match(r"[a-z]+", rest, re.IGNORECASE)
+    if joined:
+        version += joined.group(0).lower()
+        rest = rest[joined.end() :]
+    words = [w for w in re.split(r"[-_.]", rest) if w.isalpha()]
+    qual = " ".join(w.capitalize() for w in words)
     return f"GPT-{version}{(' ' + qual) if qual else ''}".strip()
 
 

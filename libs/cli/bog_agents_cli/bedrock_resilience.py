@@ -339,23 +339,9 @@ def is_bedrock_chat_model(model: Any) -> bool:  # noqa: ANN401 — duck-typed ch
 
 def _current_model_id(model: Any) -> str:  # noqa: ANN401 — duck-typed chat model
     """Best-effort native model id (e.g. ``us.anthropic.claude-opus-4-8``)."""
-    try:
-        from bog_agents._models import get_model_identifier  # noqa: PLC2701
+    from bog_agents_cli.configurable_model import native_model_id
 
-        found = (get_model_identifier(model) or "").strip()
-    except Exception:
-        found = ""
-    if found:
-        return found
-    # `langchain-aws` names the field `model_id` (`model` is only its alias),
-    # which the SDK helper does not read. Without this the ladder never knew
-    # which model had failed: it ignored the region and the model's other
-    # versions, and the switch note said "the configured model".
-    for attr in ("model_id", "model"):
-        value = getattr(model, attr, None)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
+    return native_model_id(model)
 
 
 def _looks_like_bedrock_failure(exc: BaseException) -> bool:
