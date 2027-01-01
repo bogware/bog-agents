@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.10.2](https://github.com/bogware/bog-agents/compare/bog-agents-cli==0.10.1...bog-agents-cli==0.10.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **cli:** bring the bedrock model list and fallback up to date with what bedrock serves ([#242](https://github.com/bogware/bog-agents/issues/242)) ([d5ee29b](https://github.com/bogware/bog-agents/commit/d5ee29bb6d00e5e1ac22db24fd684978bdf504f4))
+* **cli:** stop every gpt-6 turn failing in the tui by teaching /effort the current models ([#244](https://github.com/bogware/bog-agents/issues/244)) ([8a24abd](https://github.com/bogware/bog-agents/commit/8a24abd707d64cae911111fe793f11bbc6171164))
+* **sdk:** send each claude model the thinking parameter it accepts ([#245](https://github.com/bogware/bog-agents/issues/245)) ([ca44144](https://github.com/bogware/bog-agents/commit/ca44144dfdeb536fb4e8a8e3aa33ba277f4ee22f))
+
 ## [0.10.1](https://github.com/bogware/bog-agents/compare/bog-agents-cli==0.10.0...bog-agents-cli==0.10.1) (2026-12-31)
 
 
